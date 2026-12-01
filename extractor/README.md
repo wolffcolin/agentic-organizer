@@ -12,12 +12,26 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 .venv/bin/python -m pytest
 ```
 Modes: `rules` (offline, no model), `claude` (`claude -p` on the top retrieved chunks), `hybrid` (default: rules first, Claude only for prose lines the rules can't label or files where they found nothing; falls back to rules if Claude fails), `local` / `hybrid-local` (same, but the local Ollama model via [`shared/orgllm`](../shared/orgllm/README.md), so no file text leaves the machine). Options: `--class CSCI498`, `--class-map map.json`, `--ref-date YYYY-MM-DD`.
+A Canvas calendar feed (`.ics`, downloaded from Canvas > Calendar > Calendar Feed) is read like any other file:
+`extract folder-with-feed/ --class-map map.json --tz America/Denver`. No model is involved. See [Canvas feed](#canvas-feed).
 Put your own real files in `extractor/private/` (gitignored) and point the CLI at them.
 
 ## Scoring against your own labels
 Write `gold.json` (kept private, next to your files): `{"syllabus.pdf": [{"text": "Midterm", "date": "2026-10-08"}]}`, then
 `.venv/bin/python -m extractor.evaluate gold.json private/ --mode rules` prints precision/recall per file plus what was missed or extra.
 An entry may add `"alternates": ["2026-09-17"]` for slots (any listed date counts). `tests/fixtures/gold.json` is the committed example; `tests/test_properties.py` also recovers 300 randomly generated syllabi exactly.
+
+## Canvas feed
+- Each event becomes an item (`origin: "ical"`); the course comes from the title tag (`[Fall 2026.CSCI561A.80270]` ->
+  `CSCI561`). Events that only carry numeric section ids need a `--class-map` entry (`{"82648": "CSCI583"}`); the
+  warning in `_extractor` names the ids.
+- One record per course, with path `feed.ics#CSCI561` (the part after `#` is the course, not a real file path).
+- Times are converted from UTC to `--tz` / `ORGANIZER_TZ` (default America/Denver) so 11:59 pm stays on its day.
+- Calendar notes ("No class", "Campus closed") are skipped and counted in the warnings.
+- Canvas titles keep their full text ("L15 Quiz"). Only a title that is exactly a label ("Homework 2") is matched
+  against the syllabus's "HW 2", so the same assignment in both appears once; a differing date goes through the usual
+  conflict rule (each event's own last-modified stamp is its file date, so a moved Canvas date wins and cites both).
+- Not done: matching a Canvas title that merely contains a label ("Project 4: Proposal") to a syllabus line.
 
 ## Comparing local models
 `.venv/bin/python -m extractor.bench private/ --gold private/gold.json --models qwen3.5:4b qwen3.5:9b --mode hybrid-local -v`
@@ -36,4 +50,4 @@ read → chunk → **retrieve** (keyword/date-weighted scoring, no LLM) → extr
 - `_extractor` (extra top-level key) carries warnings, dropped-ungrounded items and unscheduled to-dos.
 
 ## Not yet
-Escalating local → Claude on conflicts, image/OCR files, Canvas ingestion, `.ics` export (Gunnar's app has one).
+Escalating local → Claude on conflicts, calendar-grid PDFs, image/OCR files, `.ics` export (Gunnar's app has one).

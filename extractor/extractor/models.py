@@ -13,6 +13,8 @@ class Doc:
     ref_date: date            # anchor used to infer missing years
     cls: str | None = None
     is_syllabus: bool = False
+    warnings: list[str] = field(default_factory=list)   # reader notes carried into the report
+    items: list | None = None   # structured sources (Canvas .ics) bring their items; no text extraction
 
     @property
     def lines(self) -> list[str]:

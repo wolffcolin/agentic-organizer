@@ -21,7 +21,7 @@ from pathlib import Path
 from . import router
 from .evaluate import score
 from .llm import call_local, orgllm
-from .readers import iter_files, load_doc
+from .readers import iter_files, load_docs
 
 
 def run_model(model: str, docs, gold, mode: str) -> dict:
@@ -68,7 +68,7 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
 
     gold = {k: v for k, v in json.loads(args.gold.read_text()).items() if not k.startswith("_")}
-    docs = [load_doc(f, root) for f, root in iter_files(args.inputs)]
+    docs = [d for f, root in iter_files(args.inputs) for d in load_docs(f, root)]
     try:
         have = orgllm.local_models()
     except orgllm.LLMError as e:

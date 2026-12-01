@@ -36,6 +36,9 @@ def _chunks_around(doc: Doc, line_nos: list[int], pad: int = 2) -> list[Chunk]:
 
 def extract_doc(doc: Doc, mode: str, call=None, report: dict | None = None) -> list[Item]:
     report = report if report is not None else {}
+    if doc.items is not None:           # structured source (Canvas feed): nothing to read, no model
+        report.setdefault("warnings", []).extend(doc.warnings)
+        return list(doc.items)
     tier = TIER_OF.get(mode)
     call = call or (call_local if tier == "local" else call_claude)
     llm_only = mode in ("claude", "local")

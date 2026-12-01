@@ -9,7 +9,7 @@ from pathlib import Path
 from .dates import find_dates
 from .models import Doc
 
-SUPPORTED = {".pdf", ".docx", ".txt", ".md"}
+SUPPORTED = {".pdf", ".docx", ".txt", ".md", ".ics"}
 COURSE_RE = re.compile(r"\b([A-Z]{2,4})[\s_-]?(\d{3})\b")
 SEMESTER_RE = re.compile(r"\b(Fall|Spring|Summer|Winter)\s+(20\d\d)\b", re.I)
 POSTED_RE = re.compile(r"^\s*(?:posted|date|sent|published|updated)\s*(?:on)?\s*[:\-]\s*(.+)$", re.I)
@@ -78,6 +78,15 @@ def load_doc(path: Path, root: Path, *, ref_date: date | None = None,
     return Doc(path=rel, abs_path=str(path), text=text, doc_date=doc_date, ref_date=anchor,
                cls=cls or infer_class(rel, text, class_map),
                is_syllabus="syllabus" in rel.lower() or "syllabus" in head)
+
+
+def load_docs(path: Path, root: Path, *, ref_date: date | None = None, cls: str | None = None,
+              class_map: dict[str, str] | None = None, tz_name: str | None = None) -> list[Doc]:
+    """load_doc for text files; a Canvas .ics yields one Doc per course."""
+    if path.suffix.lower() == ".ics":
+        from .ical import load_ics_docs
+        return load_ics_docs(path, root, class_map=class_map, tz_name=tz_name, cls=cls)
+    return [load_doc(path, root, ref_date=ref_date, cls=cls, class_map=class_map)]
 
 
 def iter_files(inputs: list[Path]) -> list[tuple[Path, Path]]:

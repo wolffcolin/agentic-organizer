@@ -19,7 +19,7 @@ def date_in_source(item: Item, doc: Doc) -> bool:
 
 
 def is_grounded(item: Item, doc: Doc) -> bool:
-    if item.derived:
+    if item.derived or item.origin == "ical":
         return True
     if item.origin in ("claude", "local") and not quote_in_doc(item.quote, doc):
         return False

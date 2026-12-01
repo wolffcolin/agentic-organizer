@@ -7,7 +7,7 @@ from datetime import date
 from pathlib import Path
 
 from . import records, router
-from .readers import iter_files, load_doc
+from .readers import iter_files, load_docs
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -18,6 +18,7 @@ def main(argv: list[str] | None = None) -> int:
     ex.add_argument("--mode", choices=router.MODES, default="hybrid")
     ex.add_argument("--class", dest="cls", help="force the course code, e.g. CSCI498")
     ex.add_argument("--class-map", type=Path, help="JSON {alias: class} (Canvas course name -> folder class)")
+    ex.add_argument("--tz", help="time zone of the student for .ics times (default America/Denver)")
     ex.add_argument("--ref-date", type=date.fromisoformat, help="override the file date (YYYY-MM-DD)")
     ex.add_argument("--out", type=Path, help="write records JSON here (default: stdout)")
     args = ap.parse_args(argv)
@@ -25,9 +26,10 @@ def main(argv: list[str] | None = None) -> int:
     cmap = json.loads(args.class_map.read_text()) if args.class_map else None
     pairs = iter_files(args.inputs)
     if not pairs:
-        print("no supported files found (pdf, docx, txt, md)", file=sys.stderr)
+        print("no supported files found (pdf, docx, txt, md, ics)", file=sys.stderr)
         return 1
-    docs = [load_doc(f, root, ref_date=args.ref_date, cls=args.cls, class_map=cmap) for f, root in pairs]
+    docs = [d for f, root in pairs for d in load_docs(f, root, ref_date=args.ref_date, cls=args.cls,
+                                                       class_map=cmap, tz_name=args.tz)]
     items, report = router.run(docs, args.mode)
     payload = records.build(docs, items, str(pairs[0][1]), report)
     errs = records.validate(payload)
