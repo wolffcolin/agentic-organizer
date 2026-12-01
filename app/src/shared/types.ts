@@ -33,6 +33,20 @@ export interface ScanResult {
   root: string
   scanned_at?: string
   records: FileRecord[]
+  /** Where the records came from, shown in the status line (e.g. "sample data", "extractor, rules mode"). */
+  source?: string
+  /** Things the extractor could not place. Comes from its `_extractor` key. */
+  report?: ExtractorReport
+}
+
+export interface ExtractorReport {
+  mode?: string
+  /** e.g. date conflicts it resolved, calendar grids it skipped, Claude unavailable. */
+  warnings: string[]
+  /** To-dos with no date and no exam to anchor them to. */
+  unscheduled: string[]
+  /** Items dropped because their date was not found in the source file. */
+  dropped_ungrounded: string[]
 }
 
 export interface Move {

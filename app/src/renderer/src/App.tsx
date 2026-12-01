@@ -45,7 +45,8 @@ export default function App() {
     if (res) {
       setScan(res)
       setChecked(defaultChecked(res.records))
-      setStatus(`Found ${res.records.length} files. Review the proposed changes below.`)
+      const from = res.source ? ` (${res.source})` : ''
+      setStatus(`Found ${res.records.length} files${from}. Review the proposed changes below.`)
     }
   }
 
@@ -120,6 +121,7 @@ export default function App() {
           {tab === 'preview' ? (
             <PreviewScreen
               records={records}
+              report={scan.report}
               checked={checked}
               onToggle={toggle}
               onApprove={approve}

@@ -25,5 +25,27 @@ npm run dev      # launch the Electron app (uses mock data by default)
 npm test         # unit tests
 ```
 
-Set `ORGANIZER_BACKEND=real` to use the real organizer/executor once it exists. The default `mock` backend never
-modifies files.
+`ORGANIZER_BACKEND` picks where scan results come from. None of them modify files yet: Approve only writes
+`approved-plan.json` to the app's data folder.
+
+| Value | Scan returns |
+| --- | --- |
+| `mock` (default) | The synthetic records in `shared/examples/sample-records.json`. |
+| `extractor` | Real deadlines from `extractor/` (no renames or moves until the organizer exists). |
+| `real` | Organizer + executor. Not wired yet. |
+
+To use the extractor, set up its venv once (see [`extractor/README.md`](extractor/README.md)), then:
+
+```powershell
+# PowerShell
+$env:ORGANIZER_BACKEND = "extractor"; npm run dev
+```
+```bash
+# bash
+ORGANIZER_BACKEND=extractor npm run dev
+```
+
+Optional: `EXTRACTOR_MODE` = `rules` (default, offline, nothing leaves the machine) | `hybrid` | `claude`
+(both send some file text to `claude -p`); `EXTRACTOR_PYTHON` and `EXTRACTOR_DIR` override where Python and the
+extractor live (defaults: `extractor/.venv`, then `python` on PATH; `../extractor`). Try it on
+`extractor/tests/fixtures/semester`.

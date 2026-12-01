@@ -1,8 +1,9 @@
 import { flattenItems, LOW_CONFIDENCE, proposedPath } from '../../../shared/plan'
-import type { FileRecord } from '../../../shared/types'
+import type { ExtractorReport, FileRecord } from '../../../shared/types'
 
 interface Props {
   records: FileRecord[]
+  report?: ExtractorReport
   checked: Set<string>
   onToggle: (id: string) => void
   onApprove: () => void
@@ -11,15 +12,20 @@ interface Props {
   busy: boolean
 }
 
-export default function PreviewScreen({ records, checked, onToggle, onApprove, onUndo, onOpenFile, busy }: Props) {
+export default function PreviewScreen({ records, report, checked, onToggle, onApprove, onUndo, onOpenFile, busy }: Props) {
   const items = flattenItems(records)
   const moves = records.filter((r) => proposedPath(r) || r.needs_user)
   const approvedMoves = moves.filter((r) => proposedPath(r) && checked.has(r.id)).length
 
   return (
     <main className="preview">
+      <Attention report={report} />
+
       <section>
         <h2>File changes</h2>
+        {moves.length === 0 ? (
+          <p className="muted">No renames or moves proposed for this scan.</p>
+        ) : (
         <table>
           <thead>
             <tr>
@@ -61,6 +67,7 @@ export default function PreviewScreen({ records, checked, onToggle, onApprove, o
             })}
           </tbody>
         </table>
+        )}
       </section>
 
       <section>
@@ -117,5 +124,33 @@ export default function PreviewScreen({ records, checked, onToggle, onApprove, o
         </button>
       </footer>
     </main>
+  )
+}
+
+/** What the extractor could not place, so the user can check it by hand. Hidden when empty. */
+function Attention({ report }: { report?: ExtractorReport }) {
+  if (!report) return null
+  const groups: [string, string[]][] = [
+    ['Warnings', report.warnings],
+    ['To-dos with no date (no exam to anchor them to)', report.unscheduled],
+    ['Dropped: date not found in the source file', report.dropped_ungrounded]
+  ]
+  const shown = groups.filter(([, list]) => list.length > 0)
+  if (shown.length === 0) return null
+
+  return (
+    <section className="attention">
+      <h2>Needs attention</h2>
+      {shown.map(([title, list]) => (
+        <div key={title}>
+          <h3>{title}</h3>
+          <ul>
+            {list.map((s, i) => (
+              <li key={i}>{s}</li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </section>
   )
 }
