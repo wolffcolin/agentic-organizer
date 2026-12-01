@@ -1,12 +1,18 @@
-"""Claude via `claude -p`. Only retrieved chunks are sent."""
+"""Model calls for the extractor: local (Ollama) or Claude (`claude -p`), both through shared/orgllm.
+Only retrieved chunks are sent."""
 from __future__ import annotations
 
 import json
 import os
 import re
-import subprocess
-import tempfile
+import sys
 from datetime import date
+from pathlib import Path
+
+_SHARED = Path(os.environ.get("ORGANIZER_SHARED") or Path(__file__).resolve().parents[2] / "shared")
+if str(_SHARED) not in sys.path:
+    sys.path.insert(0, str(_SHARED))
+import orgllm  # noqa: E402  (shared/orgllm: one client for every part)
 
 from .dates import find_dates
 from .models import Chunk, Doc, Item
@@ -34,8 +40,7 @@ Excerpts (line numbers shown for reference only):
 """
 
 
-class ClaudeError(RuntimeError):
-    pass
+ClaudeError = orgllm.LLMError   # any model failure (local or Claude); the router falls back to rules on it
 
 
 def _norm(s: str) -> str:
@@ -49,23 +54,18 @@ def build_prompt(doc: Doc, chunks: list[Chunk]) -> str:
 
 
 def call_claude(prompt: str, model: str | None = None, timeout: int = 120, retries: int = 1) -> str:
-    cmd = ["claude", "-p", "--output-format", "json", "--tools", "", "--no-session-persistence"]
-    model = model or os.environ.get("EXTRACTOR_CLAUDE_MODEL")
-    if model:
-        cmd += ["--model", model]
     last = None
     for _ in range(retries + 1):
         try:
-            with tempfile.TemporaryDirectory() as cwd:   # keep project context out of the call
-                r = subprocess.run(cmd, input=prompt, capture_output=True, text=True,
-                                   timeout=timeout, cwd=cwd)
-            if r.returncode != 0:
-                last = ClaudeError(r.stderr.strip()[:300] or f"claude exited {r.returncode}")
-                continue
-            return json.loads(r.stdout)["result"]
-        except (subprocess.TimeoutExpired, json.JSONDecodeError, KeyError) as e:
-            last = ClaudeError(f"claude call failed: {e}")
-    raise last or ClaudeError("claude call failed")
+            return orgllm.complete(prompt, "claude", model=model, timeout=timeout)
+        except orgllm.LLMError as e:
+            last = e
+    raise last
+
+
+def call_local(prompt: str, model: str | None = None, timeout: float | None = None) -> str:
+    """Local model, JSON mode, no retries (a second try at temperature 0 gives the same answer)."""
+    return orgllm.complete(prompt, "local", json=True, model=model, timeout=timeout)
 
 
 def parse_items(raw: str) -> list[dict]:
@@ -76,7 +76,18 @@ def parse_items(raw: str) -> list[dict]:
     return [x for x in data.get("items", []) if isinstance(x, dict)]
 
 
-def to_items(raw_items: list[dict], doc: Doc) -> list[Item]:
+def _year_from_quote(d: date, quote: str, doc: Doc) -> date:
+    """Models guess the year from memory ("2024") and ignore the file date. If the quote holds the same
+    month/day, take that date from our parser instead, which knows the semester and file date."""
+    if not quote:
+        return d
+    for h in find_dates(quote, doc.ref_date, doc.doc_date):
+        if (h.date.month, h.date.day) == (d.month, d.day):
+            return h.date
+    return d
+
+
+def to_items(raw_items: list[dict], doc: Doc, origin: str = "claude") -> list[Item]:
     out: list[Item] = []
     for x in raw_items:
         typ = x.get("type")
@@ -89,6 +100,7 @@ def to_items(raw_items: list[dict], doc: Doc) -> list[Item]:
                 d = date.fromisoformat(x["date"])
             except ValueError:
                 continue
+            d = _year_from_quote(d, (x.get("quote") or "").strip(), doc)
         t = x.get("time")
         if t and not re.fullmatch(r"\d{2}:\d{2}", t):
             t = None
@@ -97,21 +109,21 @@ def to_items(raw_items: list[dict], doc: Doc) -> list[Item]:
         if anchor not in ("midterm", "final", "exam"):
             m = ANCHOR_RE.search(quote)
             anchor = m.group("a").lower() if m else None
-        out.append(Item(typ, text, d, doc.path, quote=quote, time=t, confidence=0.7, origin="claude",
+        out.append(Item(typ, text, d, doc.path, quote=quote, time=t, confidence=0.7, origin=origin,
                         override_hint=bool(x.get("changed")), anchor=anchor, doc_date=doc.doc_date))
     return out
 
 
-def extract_claude(doc: Doc, chunks: list[Chunk], call=call_claude) -> list[Item]:
+def extract_claude(doc: Doc, chunks: list[Chunk], call=call_claude, origin: str = "claude") -> list[Item]:
     if not chunks:
         return []
     raw = call(build_prompt(doc, chunks))
-    return to_items(parse_items(raw), doc)
+    return to_items(parse_items(raw), doc, origin)
 
 
 def quote_in_doc(quote: str, doc: Doc) -> bool:
     return bool(quote) and _norm(quote) in _norm(doc.text)
 
 
-__all__ = ["extract_claude", "call_claude", "build_prompt", "parse_items", "to_items", "quote_in_doc",
+__all__ = ["extract_claude", "call_claude", "call_local", "build_prompt", "parse_items", "to_items", "quote_in_doc",
            "ClaudeError", "find_dates"]

@@ -4,18 +4,21 @@ modes:
   rules   offline; retrieval + regex/date rules only
   claude  Claude on the top retrieved chunks only
   hybrid  rules first; Claude only for lines the rules couldn't label, or when
-          the rules found nothing. (Seam for a local model later.)
+          the rules found nothing
+  local   the local model (Ollama, via shared/orgllm) on the top retrieved chunks only
+  hybrid-local  like hybrid, but the leftovers go to the local model, so no file text leaves the machine
 """
 from __future__ import annotations
 
-from .llm import ClaudeError, call_claude, extract_claude
+from .llm import ClaudeError, call_claude, call_local, extract_claude
 from .merge import merge_items, resolve_todos
 from .models import Chunk, Doc, Item
 from .retrieval import make_chunks, retrieve
 from .rules import extract_rules, is_grid_layout
 from .verify import filter_grounded
 
-MODES = ("rules", "claude", "hybrid")
+MODES = ("rules", "claude", "hybrid", "local", "hybrid-local")
+TIER_OF = {"claude": "claude", "hybrid": "claude", "local": "local", "hybrid-local": "local"}
 CLAUDE_TOP_K = 6
 
 
@@ -31,34 +34,38 @@ def _chunks_around(doc: Doc, line_nos: list[int], pad: int = 2) -> list[Chunk]:
     return [Chunk(s, e, "\n".join(lines[s:e])) for s, e in spans]
 
 
-def extract_doc(doc: Doc, mode: str, call=call_claude, report: dict | None = None) -> list[Item]:
+def extract_doc(doc: Doc, mode: str, call=None, report: dict | None = None) -> list[Item]:
     report = report if report is not None else {}
+    tier = TIER_OF.get(mode)
+    call = call or (call_local if tier == "local" else call_claude)
+    llm_only = mode in ("claude", "local")
     items: list[Item] = []
     uncovered: list[int] = []
-    grid = mode != "claude" and is_grid_layout(doc)
+    grid = not llm_only and is_grid_layout(doc)
     if grid:
         report.setdefault("warnings", []).append(
             f"{doc.path}: calendar-grid layout detected; per-cell dates not supported yet")
-    if mode in ("rules", "hybrid"):
+    if not llm_only:
         items, uncovered = extract_rules(doc)
-    if mode == "claude":
+    if llm_only:
         chunks = retrieve(doc, top_k=CLAUDE_TOP_K)
-    elif mode == "hybrid" and not grid and (uncovered or not items):
+    elif tier and not grid and (uncovered or not items):
         chunks = _chunks_around(doc, uncovered) if uncovered else retrieve(doc, top_k=CLAUDE_TOP_K)
     else:
         chunks = []
     if chunks:
         try:
-            items += extract_claude(doc, chunks, call=call)
-            report.setdefault("claude_calls", []).append(doc.path)
+            items += extract_claude(doc, chunks, call=call, origin=tier)
+            report.setdefault(f"{tier}_calls", []).append(doc.path)
         except ClaudeError as e:
-            if mode == "claude":
+            if llm_only:
                 raise
-            report.setdefault("warnings", []).append(f"{doc.path}: Claude unavailable, rules only ({e})")
+            name = "Local model" if tier == "local" else "Claude"
+            report.setdefault("warnings", []).append(f"{doc.path}: {name} unavailable, rules only ({e})")
     return items
 
 
-def run(docs: list[Doc], mode: str = "hybrid", call=call_claude) -> tuple[list[Item], dict]:
+def run(docs: list[Doc], mode: str = "hybrid", call=None) -> tuple[list[Item], dict]:
     if mode not in MODES:
         raise ValueError(f"mode must be one of {MODES}")
     report: dict = {"mode": mode, "warnings": [], "dropped_ungrounded": [], "unscheduled": []}

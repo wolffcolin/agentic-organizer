@@ -11,13 +11,19 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 .venv/bin/python -m extractor extract <file-or-folder>... --mode hybrid --out records.json
 .venv/bin/python -m pytest
 ```
-Modes: `rules` (offline, no model), `claude` (`claude -p` on the top retrieved chunks), `hybrid` (default: rules first, Claude only for prose lines the rules can't label or files where they found nothing; falls back to rules if Claude fails). Options: `--class CSCI498`, `--class-map map.json`, `--ref-date YYYY-MM-DD`.
+Modes: `rules` (offline, no model), `claude` (`claude -p` on the top retrieved chunks), `hybrid` (default: rules first, Claude only for prose lines the rules can't label or files where they found nothing; falls back to rules if Claude fails), `local` / `hybrid-local` (same, but the local Ollama model via [`shared/orgllm`](../shared/orgllm/README.md), so no file text leaves the machine). Options: `--class CSCI498`, `--class-map map.json`, `--ref-date YYYY-MM-DD`.
 Put your own real files in `extractor/private/` (gitignored) and point the CLI at them.
 
 ## Scoring against your own labels
 Write `gold.json` (kept private, next to your files): `{"syllabus.pdf": [{"text": "Midterm", "date": "2026-10-08"}]}`, then
 `.venv/bin/python -m extractor.evaluate gold.json private/ --mode rules` prints precision/recall per file plus what was missed or extra.
 An entry may add `"alternates": ["2026-09-17"]` for slots (any listed date counts). `tests/fixtures/gold.json` is the committed example; `tests/test_properties.py` also recovers 300 randomly generated syllabi exactly.
+
+## Comparing local models
+`.venv/bin/python -m extractor.bench private/ --gold private/gold.json --models qwen3.5:4b qwen3.5:9b --mode hybrid-local -v`
+prints precision/recall, seconds per call, tokens/s and items dropped by the ground check, per model.
+A model that gives the wrong year is corrected from its own quote (our parser knows the semester); an invented
+date or a quote that is not in the file is dropped by the ground check.
 
 ## Pipeline
 read → chunk → **retrieve** (keyword/date-weighted scoring, no LLM) → extract (regex/date rules, and/or Claude) → **ground check** (every date must appear in its source; Claude items must quote the source verbatim) → **merge** across files → records + schema validation.
@@ -30,4 +36,4 @@ read → chunk → **retrieve** (keyword/date-weighted scoring, no LLM) → extr
 - `_extractor` (extra top-level key) carries warnings, dropped-ungrounded items and unscheduled to-dos.
 
 ## Not yet
-Local model (the `router.py` seam is where it plugs in), image/OCR files, Canvas ingestion, `.ics` export (Gunnar's app has one).
+Escalating local → Claude on conflicts, image/OCR files, Canvas ingestion, `.ics` export (Gunnar's app has one).

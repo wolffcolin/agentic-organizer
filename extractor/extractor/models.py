@@ -36,7 +36,7 @@ class Item:
     quote: str = ""           # exact source text that supports the item
     time: str | None = None
     confidence: float = 0.8
-    origin: str = "rules"     # rules | claude
+    origin: str = "rules"     # rules | local | claude
     override_hint: bool = False   # source says the date was moved/changed
     anchor: str | None = None     # for undated to-dos: midterm | final | exam
     doc_date: date | None = None
