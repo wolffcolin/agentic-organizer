@@ -89,3 +89,20 @@ def test_server_down_is_an_llm_error_not_a_crash(monkeypatch):
 def test_unknown_tier_rejected():
     with pytest.raises(ValueError):
         orgllm.complete("hi", "cloud")
+
+
+def test_status_and_up_do_not_spawn_when_server_is_running(server, monkeypatch):
+    from orgllm import __main__ as cli
+    monkeypatch.setattr(cli.subprocess, "Popen", lambda *a, **k: pytest.fail("must not start a second server"))
+    s = cli.status()
+    assert s["server"] and s["model_pulled"] and s["ready"]
+    u = cli.up(warm=True)
+    assert u["action"] == "already running" and "warm_seconds" in u
+
+
+def test_up_reports_missing_install(monkeypatch):
+    from orgllm import __main__ as cli
+    monkeypatch.setenv("ORGANIZER_OLLAMA_URL", "http://127.0.0.1:1")
+    monkeypatch.setattr(cli, "find_ollama", lambda: None)
+    u = cli.up()
+    assert u["action"] == "ollama not installed" and not u["ready"] and "ollama.com" in u["hint"]
