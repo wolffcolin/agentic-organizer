@@ -103,8 +103,21 @@ def _open_pdf(f: OpenedFile) -> None:
     f._pdf = reader
     f.page_count = len(reader.pages)
     meta = reader.metadata
-    title = (meta.title if meta else None) or None
-    f.title = title.strip() if isinstance(title, str) and title.strip() else None
+    f.title = clean_title(meta.title if meta else None)
+
+
+# Titles that tools stamp on a document by default and that say nothing about it.
+PLACEHOLDER_TITLES = {"untitled", "untitled document", "document", "presentation", "slide 1", "title", "none"}
+
+
+def clean_title(title) -> str | None:
+    if not isinstance(title, str):
+        return None
+    t = title.strip()
+    for prefix in ("Microsoft Word - ", "Microsoft PowerPoint - "):
+        if t.startswith(prefix):
+            t = t[len(prefix):].rsplit(".", 1)[0].strip()
+    return None if not t or t.lower() in PLACEHOLDER_TITLES else t
 
 
 def _can_read(reader) -> bool:
@@ -131,7 +144,7 @@ def _open_docx(f: OpenedFile) -> None:
             if p.text.strip() and (style == "Title" or style.startswith("Heading")):
                 title = p.text.strip()
                 break
-    f.title = title or None
+    f.title = clean_title(title)
     _set_chunks(f, "\n".join(lines))
 
 
