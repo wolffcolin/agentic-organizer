@@ -35,8 +35,16 @@ Rules:
 
 Reply with ONLY JSON: {{"items":[{{"type":"","text":"","date":null,"time":null,"quote":"","changed":false,"anchor":null}}]}}
 
-Excerpts (line numbers shown for reference only):
+{grid_note}Excerpts (line numbers shown for reference only):
 {excerpts}
+"""
+
+GRID_NOTE = """These excerpts are a weekly calendar grid flattened to text. Each week starts with a row of dates
+(Monday to Friday, in order); the cell text that follows belongs to those days in column order, but empty cells
+are missing, so decide the day from the wording (a discussion "Closes", a project "Submission", a quiz) and the
+neighbouring entries. Only report things the student must submit, take or attend with a stated date; skip reading
+assignments, "Class meets", and holidays. If you cannot tell which day a cell belongs to, skip it.
+
 """
 
 
@@ -47,10 +55,11 @@ def _norm(s: str) -> str:
     return re.sub(r"\s+", " ", s).strip().lower()
 
 
-def build_prompt(doc: Doc, chunks: list[Chunk]) -> str:
+def build_prompt(doc: Doc, chunks: list[Chunk], grid: bool = False) -> str:
     ex = "\n---\n".join(
         "\n".join(f"{c.start + j + 1}: {ln}" for j, ln in enumerate(c.text.splitlines())) for c in chunks)
-    return PROMPT.format(path=doc.path, cls=doc.cls or "unknown", doc_date=doc.doc_date.isoformat(), excerpts=ex)
+    return PROMPT.format(path=doc.path, cls=doc.cls or "unknown", doc_date=doc.doc_date.isoformat(), excerpts=ex,
+                         grid_note=GRID_NOTE if grid else "")
 
 
 def call_claude(prompt: str, model: str | None = None, timeout: int = 120, retries: int = 1) -> str:
@@ -114,10 +123,11 @@ def to_items(raw_items: list[dict], doc: Doc, origin: str = "claude") -> list[It
     return out
 
 
-def extract_claude(doc: Doc, chunks: list[Chunk], call=call_claude, origin: str = "claude") -> list[Item]:
+def extract_claude(doc: Doc, chunks: list[Chunk], call=call_claude, origin: str = "claude",
+                   grid: bool = False) -> list[Item]:
     if not chunks:
         return []
-    raw = call(build_prompt(doc, chunks))
+    raw = call(build_prompt(doc, chunks, grid))
     return to_items(parse_items(raw), doc, origin)
 
 

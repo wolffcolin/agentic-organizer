@@ -11,7 +11,7 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 .venv/bin/python -m extractor extract <file-or-folder>... --mode hybrid --out records.json
 .venv/bin/python -m pytest
 ```
-Modes: `rules` (offline, no model), `claude` (`claude -p` on the top retrieved chunks), `hybrid` (default: rules first, Claude only for prose lines the rules can't label or files where they found nothing; falls back to rules if Claude fails), `local` / `hybrid-local` (same, but the local Ollama model via [`shared/orgllm`](../shared/orgllm/README.md), so no file text leaves the machine). Options: `--class CSCI498`, `--class-map map.json`, `--ref-date YYYY-MM-DD`.
+Modes: `rules` (offline, no model), `claude` (`claude -p` on the top retrieved chunks), `hybrid` (default: rules first, Claude only for prose lines the rules can't label or files where they found nothing; falls back to rules if Claude fails), `local` / `hybrid-local` (same, but the local Ollama model via [`shared/orgllm`](../shared/orgllm/README.md), so no file text leaves the machine), `auto` (opt-in: `hybrid-local`, then Claude only when the local result can't be trusted, see [Escalation](#escalation-and-calendar-grids)). Options: `--class CSCI498`, `--class-map map.json`, `--ref-date YYYY-MM-DD`.
 A Canvas calendar feed (`.ics`, downloaded from Canvas > Calendar > Calendar Feed) is read like any other file:
 `extract folder-with-feed/ --class-map map.json --tz America/Denver`. No model is involved. See [Canvas feed](#canvas-feed).
 Put your own real files in `extractor/private/` (gitignored) and point the CLI at them.
@@ -20,6 +20,19 @@ Put your own real files in `extractor/private/` (gitignored) and point the CLI a
 Write `gold.json` (kept private, next to your files): `{"syllabus.pdf": [{"text": "Midterm", "date": "2026-10-08"}]}`, then
 `.venv/bin/python -m extractor.evaluate gold.json private/ --mode rules` prints precision/recall per file plus what was missed or extra.
 An entry may add `"alternates": ["2026-09-17"]` for slots (any listed date counts). `tests/fixtures/gold.json` is the committed example; `tests/test_properties.py` also recovers 300 randomly generated syllabi exactly.
+
+## Escalation and calendar grids
+`--mode auto` runs rules, then the local model on lines the rules can't label, and asks Claude only when:
+the local model errored, any of its items failed the ground check (it invented a date or quote), or it found nothing
+in a file with 3+ dates. Claude then re-reads the same excerpts and its answer replaces the local one; if Claude also
+fails you keep the rules' items and a warning. `_extractor.escalated` lists every file sent to Claude and why, and
+`claude_calls` / `local_calls` list who read what, so the app can show what left the machine. It is never the default.
+
+Calendar-grid PDFs (a Mon-Fri table) lose which cell belongs to which date when flattened to text, so rules can't read
+them. Modes that may use Claude (`claude`, `hybrid`, `auto`) send the whole grid (300-line windows, with a prompt that
+explains the layout); `rules`, `local` and `hybrid-local` skip it with a warning, because their text never leaves.
+On the EBGN201 schedule this takes recall from 0 to ~0.8; the remaining diffs are quizzes dated Tuesday by Claude and
+Wednesday in the draft gold file (the schedule is a "Tuesday" schedule, so verify the gold).
 
 ## Canvas feed
 - Each event becomes an item (`origin: "ical"`); the course comes from the title tag (`[Fall 2026.CSCI561A.80270]` ->
@@ -50,4 +63,4 @@ read → chunk → **retrieve** (keyword/date-weighted scoring, no LLM) → extr
 - `_extractor` (extra top-level key) carries warnings, dropped-ungrounded items and unscheduled to-dos.
 
 ## Not yet
-Escalating local → Claude on conflicts, calendar-grid PDFs, image/OCR files, `.ics` export (Gunnar's app has one).
+Escalating on cross-file conflicts, image/OCR files, `.ics` export (Gunnar's app has one).
