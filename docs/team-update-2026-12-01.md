@@ -36,6 +36,15 @@ cross-part task (marked **shared**).
    It must tolerate records present on only one side and the extractor's extra top-level `_extractor` key.
 5. Review `shared/handoff.schema.json` (listed as wanted in PR #1).
 6. Show which files left the machine, from `_extractor.claude_calls` and `_extractor.escalated`.
+7. **Bug: clicking a source file can freeze the app on Linux.** The `open-file` handler
+   (`app/src/main/index.ts`, around lines 50-55) does `await shell.openPath(abs)`. On Linux that runs
+   `xdg-open`, which can hang indefinitely when the desktop opener is slow or broken (seen with `kde-open5` for
+   `.txt` files when the app was started from the VS Code snap terminal), and the renderer waits on that call
+   forever. Fix: do not block on it. Race `openPath` against a timeout of a few seconds and return an error string
+   such as "Could not open the file; it is at <path>" so the UI recovers, or fire it without awaiting the result.
+   Add a unit test with a never-resolving fake. Workaround for running the app: start it from a normal terminal, or
+   `env -u ELECTRON_RUN_AS_NODE -u GIO_MODULE_DIR npm run dev` (the first variable is what stops the window from
+   opening at all inside the VS Code terminal).
 
 ## Open: Amari (`organizer/`)
 1. `git merge main` into your branch (clean when tested), run your tests, then merge or open a PR.
