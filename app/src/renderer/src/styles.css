@@ -74,6 +74,10 @@ tr.ask td { background: var(--ask-bg); }
 
 .actions { display: flex; gap: 8px; }
 
+.attention { background: var(--warn-bg); }
+.attention h3 { font-size: 13px; margin: 8px 0 4px; }
+.attention ul { margin: 0; padding-left: 20px; font-size: 13px; }
+
 .weeknav { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .cards { list-style: none; padding: 0; display: grid; gap: 8px; }
 .card { background: var(--panel); border: 1px solid var(--border); border-left: 4px solid var(--deadline); border-radius: 6px; padding: 10px 12px; }
