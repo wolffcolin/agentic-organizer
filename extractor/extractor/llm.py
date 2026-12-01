@@ -48,6 +48,14 @@ assignments, "Class meets", and holidays. If you cannot tell which day a cell be
 """
 
 
+GRID_PDF_PROMPT = """Read the file {name}: a weekly course calendar. Each week is a row and the columns are Monday to
+Friday. List what the student must submit, take or attend on a specific date: discussion closings, project
+submissions, quizzes, exams. Skip readings, "Class meets", activities and holidays. Decide the day from the column a
+cell is printed in, not from any weekday in the title. The semester is in {year}. Use only what is printed.
+
+Reply with ONLY JSON: {{"items":[{{"type":"deadline","text":"","date":"YYYY-MM-DD","quote":""}}]}}
+type is deadline, or exam for quizzes and exams; quote is the cell text exactly as printed."""
+
 ClaudeError = orgllm.LLMError   # any model failure (local or Claude); the router falls back to rules on it
 
 
@@ -62,11 +70,12 @@ def build_prompt(doc: Doc, chunks: list[Chunk], grid: bool = False) -> str:
                          grid_note=GRID_NOTE if grid else "")
 
 
-def call_claude(prompt: str, model: str | None = None, timeout: int = 120, retries: int = 1) -> str:
+def call_claude(prompt: str, model: str | None = None, timeout: int = 120, retries: int = 1,
+                files: dict | None = None) -> str:
     last = None
     for _ in range(retries + 1):
         try:
-            return orgllm.complete(prompt, "claude", model=model, timeout=timeout)
+            return orgllm.complete(prompt, "claude", model=model, timeout=timeout, files=files)
         except orgllm.LLMError as e:
             last = e
     raise last
@@ -131,9 +140,16 @@ def extract_claude(doc: Doc, chunks: list[Chunk], call=call_claude, origin: str 
     return to_items(parse_items(raw), doc, origin)
 
 
+def extract_grid_pdf(doc: Doc, call=call_claude) -> list[Item]:
+    """Claude reads the PDF itself, so the column of each cell is known. Only called for calendar-grid PDFs."""
+    name = "grid.pdf"
+    raw = call(GRID_PDF_PROMPT.format(name=name, year=doc.ref_date.year), files={name: doc.abs_path})
+    return to_items(parse_items(raw), doc, "claude")
+
+
 def quote_in_doc(quote: str, doc: Doc) -> bool:
     return bool(quote) and _norm(quote) in _norm(doc.text)
 
 
-__all__ = ["extract_claude", "call_claude", "call_local", "build_prompt", "parse_items", "to_items", "quote_in_doc",
+__all__ = ["extract_claude", "extract_grid_pdf", "call_claude", "call_local", "build_prompt", "parse_items", "to_items", "quote_in_doc",
            "ClaudeError", "find_dates"]

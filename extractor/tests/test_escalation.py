@@ -119,3 +119,52 @@ def test_other_modes_never_escalate(tmp_path):
     for mode in ("hybrid-local",):
         _, report = router.run([doc(tmp_path)], mode, call=c.local, claude_call=c.claude)
         assert "claude" not in c.log and "escalated" not in report
+
+
+# ---------- calendar-grid PDFs: Claude reads the page itself ----------
+def _pdf_grid_doc(tmp_path):
+    from extractor.models import Doc
+    pdf = tmp_path / "Schedule - Spring 2023.pdf"
+    pdf.write_bytes(b"%PDF-fake")
+    return Doc(path=pdf.name, abs_path=str(pdf), text=GRID, doc_date=date(2023, 1, 9), ref_date=date(2023, 1, 9))
+
+
+VISUAL = ('{"items":[{"type":"deadline","text":"Packback Introductory Discussion Closes","date":"2023-01-20",'
+          '"quote":"Packback - Introductory Discussion Closes"}]}')
+
+
+def test_grid_pdf_is_sent_as_a_file_not_as_scrambled_text(tmp_path):
+    d = _pdf_grid_doc(tmp_path)
+    seen = []
+
+    def claude(prompt, files=None):
+        seen.append((prompt, files))
+        return VISUAL
+
+    items, report = router.run([d], "hybrid", call=claude)
+    ((prompt, files),) = seen
+    assert list(files) == ["grid.pdf"] and files["grid.pdf"] == d.abs_path
+    assert "grid.pdf" in prompt and "2023" in prompt and "not from any weekday in the title" in prompt
+    assert [(i.text, i.date) for i in items] == [("Packback Introductory Discussion Closes", date(2023, 1, 20))]
+
+
+def test_grid_pdf_falls_back_to_text_windows_if_the_file_read_fails(tmp_path):
+    d = _pdf_grid_doc(tmp_path)
+    calls = []
+
+    def claude(prompt, files=None):
+        calls.append(files)
+        if files:
+            raise ClaudeError("Read tool unavailable")
+        return VISUAL
+
+    items, _ = router.run([d], "hybrid", call=claude)
+    assert [bool(f) for f in calls] == [True, False] and len(items) == 1
+
+
+def test_local_modes_never_send_the_pdf(tmp_path):
+    d = _pdf_grid_doc(tmp_path)
+    for mode in ("rules", "local", "hybrid-local"):
+        calls = []
+        router.run([d], mode, call=lambda p, files=None: calls.append(files) or '{"items":[]}')
+        assert calls == [], mode

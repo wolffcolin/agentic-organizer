@@ -106,3 +106,42 @@ def test_up_reports_missing_install(monkeypatch):
     monkeypatch.setattr(cli, "find_ollama", lambda: None)
     u = cli.up()
     assert u["action"] == "ollama not installed" and not u["ready"] and "ollama.com" in u["hint"]
+
+
+def _fake_claude(monkeypatch, seen):
+    import os
+    import subprocess
+
+    def run(cmd, input, cwd, **kw):
+        seen["cmd"], seen["prompt"], seen["files"] = cmd, input, sorted(os.listdir(cwd))
+        seen["content"] = {n: open(os.path.join(cwd, n), "rb").read() for n in seen["files"]}
+        return subprocess.CompletedProcess(cmd, 0, stdout=json.dumps({"result": "ok"}), stderr="")
+
+    monkeypatch.setattr(orgllm.shutil, "which", lambda n: "/usr/bin/claude")
+    monkeypatch.setattr(orgllm.subprocess, "run", run)
+
+
+def test_claude_without_files_gets_no_tools_and_an_empty_folder(monkeypatch):
+    seen = {}
+    _fake_claude(monkeypatch, seen)
+    assert orgllm.complete("hi", "claude") == "ok"
+    cmd = seen["cmd"]
+    assert cmd[cmd.index("--tools") + 1] == "" and seen["files"] == []
+
+
+def test_claude_with_files_gets_read_only_and_only_those_copies(monkeypatch, tmp_path):
+    seen = {}
+    _fake_claude(monkeypatch, seen)
+    src = tmp_path / "private name (1).pdf"
+    src.write_bytes(b"%PDF-fake")
+    other = tmp_path / "other.txt"
+    other.write_text("secret")
+    orgllm.complete("read it", "claude", files={"grid.pdf": src})
+    cmd = seen["cmd"]
+    assert cmd[cmd.index("--tools") + 1] == "Read"            # no shell, no network
+    assert seen["files"] == ["grid.pdf"] and seen["content"]["grid.pdf"] == b"%PDF-fake"   # nothing else visible
+
+
+def test_files_on_the_local_tier_are_rejected(tmp_path):
+    with pytest.raises(ValueError):
+        orgllm.complete("hi", "local", files={"a.pdf": tmp_path / "a.pdf"})

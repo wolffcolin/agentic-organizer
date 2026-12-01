@@ -16,7 +16,7 @@ them to Claude whole; rules, local and hybrid-local skip them with a warning, be
 """
 from __future__ import annotations
 
-from .llm import ClaudeError, call_claude, call_local, extract_claude
+from .llm import ClaudeError, call_claude, call_local, extract_claude, extract_grid_pdf
 from .merge import merge_items, resolve_todos
 from .models import Chunk, Doc, Item
 from .retrieval import make_chunks, retrieve
@@ -78,9 +78,16 @@ def extract_doc(doc: Doc, mode: str, call=None, report: dict | None = None, clau
         # Text extraction loses which cell belongs to which date, so rules can't read these. Claude can, and a
         # grid is small, so it gets the whole file. Modes that keep text on the machine skip it and say so.
         if claude_ok:
+            ask = claude_call if mode == "auto" else call
             try:
-                for ch in _grid_chunks(doc):
-                    items += _ask(doc, [ch], claude_call if mode == "auto" else call, "claude", report, grid=True)
+                try:
+                    if not doc.abs_path.lower().endswith(".pdf") or doc.items is not None:
+                        raise ClaudeError("not a PDF")
+                    items += extract_grid_pdf(doc, call=ask)      # Claude looks at the page: columns are known
+                    report.setdefault("claude_calls", []).append(doc.path)
+                except ClaudeError:
+                    for ch in _grid_chunks(doc):                  # fallback: the flattened text, column order lost
+                        items += _ask(doc, [ch], ask, "claude", report, grid=True)
                 if mode == "auto":
                     report.setdefault("escalated", []).append({"file": doc.path, "reason": "calendar grid"})
             except ClaudeError as e:

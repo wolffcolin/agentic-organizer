@@ -28,11 +28,13 @@ in a file with 3+ dates. Claude then re-reads the same excerpts and its answer r
 fails you keep the rules' items and a warning. `_extractor.escalated` lists every file sent to Claude and why, and
 `claude_calls` / `local_calls` list who read what, so the app can show what left the machine. It is never the default.
 
-Calendar-grid PDFs (a Mon-Fri table) lose which cell belongs to which date when flattened to text, so rules can't read
-them. Modes that may use Claude (`claude`, `hybrid`, `auto`) send the whole grid (300-line windows, with a prompt that
-explains the layout); `rules`, `local` and `hybrid-local` skip it with a warning, because their text never leaves.
-On the EBGN201 schedule this takes recall from 0 to ~0.8; the remaining diffs are quizzes dated Tuesday by Claude and
-Wednesday in the draft gold file (the schedule is a "Tuesday" schedule, so verify the gold).
+Calendar-grid PDFs (a Mon-Fri table) lose which cell belongs to which column when flattened to text, and no prompt can
+recover that: Claude guessed every quiz one day early. So `claude`, `hybrid` and `auto` give Claude the PDF itself: a
+temp folder holding only a copy of that file, with the Read tool as its only tool (no shell, no network, no other
+files), and it reads the page visually. If that call fails it falls back to the flattened text in 300-line windows.
+`rules`, `local` and `hybrid-local` skip grids with a warning, because their text never leaves the machine.
+On the EBGN201 schedule: recall 0 (rules) -> 0.95 / precision 0.95, identical over three runs, ~14 s; the one miss is
+a label ("Project 3" vs the gold's "Project 3 final"), not a date. Only PDFs are read this way.
 
 ## Canvas feed
 - Each event becomes an item (`origin: "ical"`); the course comes from the title tag (`[Fall 2026.CSCI561A.80270]` ->

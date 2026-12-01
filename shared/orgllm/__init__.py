@@ -120,17 +120,21 @@ def _local(prompt: str, model: str | None, json_mode: bool, system: str | None,
                   load_seconds=d.get("load_duration", 0) / 1e9, gen_seconds=d.get("eval_duration", 0) / 1e9)
 
 
-def _claude(prompt: str, model: str | None, timeout: float | None) -> Result:
+def _claude(prompt: str, model: str | None, timeout: float | None, files: dict | None = None) -> Result:
     exe = shutil.which("claude")   # also finds claude.cmd on Windows
     if not exe:
         raise LLMError("claude CLI not found on PATH")
-    cmd = [exe, "-p", "--output-format", "json", "--tools", "", "--no-session-persistence"]
+    # With files, Claude gets the Read tool and nothing else (no shell, no network), in a temp folder that holds
+    # only those copies, so it cannot see the rest of the disk. Without files it gets no tools at all.
+    cmd = [exe, "-p", "--output-format", "json", "--tools", "Read" if files else "", "--no-session-persistence"]
     model = model or os.environ.get("ORGANIZER_CLAUDE_MODEL") or os.environ.get("EXTRACTOR_CLAUDE_MODEL")
     if model:
         cmd += ["--model", model]
     t0 = time.perf_counter()
     try:
         with tempfile.TemporaryDirectory() as cwd:   # keep project context out of the call
+            for name, src in (files or {}).items():
+                shutil.copyfile(src, os.path.join(cwd, os.path.basename(name)))
             r = subprocess.run(cmd, input=prompt, capture_output=True, text=True, encoding="utf-8",
                                errors="replace", timeout=timeout or 120, cwd=cwd)
     except subprocess.TimeoutExpired as e:
@@ -145,13 +149,17 @@ def _claude(prompt: str, model: str | None, timeout: float | None) -> Result:
 
 
 def chat(prompt: str, tier: str = "local", *, json: bool = False, model: str | None = None,
-         system: str | None = None, timeout: float | None = None, max_tokens: int | None = None) -> Result:
+         system: str | None = None, timeout: float | None = None, max_tokens: int | None = None,
+         files: dict | None = None) -> Result:
     """Like complete() but returns the Result with timings. `json=True` asks the local server to emit valid JSON
-    (Claude is told by the prompt, as before)."""
+    (Claude is told by the prompt, as before). `files={"grid.pdf": Path}` (Claude tier only) lets Claude read
+    those files, e.g. a PDF whose layout is lost in text extraction; the prompt refers to them by the given names."""
     if tier not in TIERS:
         raise ValueError(f"tier must be one of {TIERS}")
+    if files and tier != "claude":
+        raise ValueError("files are only supported on the claude tier")
     res = (_local(prompt, model, json, system, timeout, max_tokens) if tier == "local"
-           else _claude(prompt if not system else f"{system}\n\n{prompt}", model, timeout))
+           else _claude(prompt if not system else f"{system}\n\n{prompt}", model, timeout, files))
     CALLS.append(res)
     return res
 
