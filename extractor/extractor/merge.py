@@ -15,7 +15,7 @@ def _key(it: Item, cls: str | None) -> tuple:
 
 
 def _fmt(d) -> str:
-    return d.strftime("%b %-d")
+    return f"{d.strftime('%b')} {d.day}"  # "%-d" is POSIX-only and crashes on Windows
 
 
 def _pick_winner(group: list[Item]) -> Item:
