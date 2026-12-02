@@ -47,6 +47,8 @@ export interface OrganizerReport {
   mode?: string
   /** e.g. renamed collisions, Claude failures, dropped answers. */
   warnings: string[]
+  /** Hybrid mode: how many files had their title and up to 2,500 characters of page one sent to `claude -p`. */
+  claude_calls: number
 }
 
 export interface ExtractorReport {
@@ -57,6 +59,22 @@ export interface ExtractorReport {
   unscheduled: string[]
   /** Items dropped because their date was not found in the source file. */
   dropped_ungrounded: string[]
+  /** Files whose text (or, for calendar grids, the file itself) was sent to `claude -p`. Deduplicated. */
+  claude_calls: string[]
+  /** Files read by the local model. Their text stayed on this computer. Deduplicated. */
+  local_calls: string[]
+  /** Mode auto: files sent on to Claude because the local model's answer couldn't be trusted, and why. */
+  escalated: { file: string; reason: string }[]
+}
+
+/** Status of the local model from `python -m orgllm --json up` (shared/orgllm). */
+export interface LocalModelStatus {
+  ready: boolean
+  /** "started", "already running" or "ollama not installed". */
+  action?: string
+  /** What the user should do, e.g. "ollama pull qwen3.5:4b". */
+  hint?: string
+  model?: string
 }
 
 export interface Move {

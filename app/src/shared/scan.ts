@@ -32,19 +32,31 @@ export function parseScanOutput(raw: unknown, folder: string, source: string): S
 }
 
 const strings = (v: unknown) => (Array.isArray(v) ? v.map(String) : [])
+const unique = (v: unknown) => [...new Set(strings(v))]
 
 function parseOrganizerReport(r: unknown): OrganizerReport | undefined {
-  if (!isObj(r)) return undefined
-  return { mode: typeof r.mode === 'string' ? r.mode : undefined, warnings: strings(r.warnings) }
-}
-
-function parseReport(r: unknown): ExtractorReport | undefined {
   if (!isObj(r)) return undefined
   return {
     mode: typeof r.mode === 'string' ? r.mode : undefined,
     warnings: strings(r.warnings),
+    claude_calls: typeof r.claude_calls === 'number' ? r.claude_calls : 0
+  }
+}
+
+function parseReport(r: unknown): ExtractorReport | undefined {
+  if (!isObj(r)) return undefined
+  const escalated = Array.isArray(r.escalated)
+    ? r.escalated.filter(isObj).map((e) => ({ file: String(e.file ?? ''), reason: String(e.reason ?? '') }))
+    : []
+  return {
+    mode: typeof r.mode === 'string' ? r.mode : undefined,
+    warnings: strings(r.warnings),
     unscheduled: strings(r.unscheduled),
-    dropped_ungrounded: strings(r.dropped_ungrounded)
+    dropped_ungrounded: strings(r.dropped_ungrounded),
+    // The extractor appends a path once per model call, so one file can appear several times.
+    claude_calls: unique(r.claude_calls),
+    local_calls: unique(r.local_calls),
+    escalated
   }
 }
 

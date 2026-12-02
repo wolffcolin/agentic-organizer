@@ -22,7 +22,30 @@ describe('parseScanOutput', () => {
       '/x',
       's'
     )
-    expect(res.report).toEqual({ mode: 'rules', warnings: ['w'], unscheduled: ['u'], dropped_ungrounded: [] })
+    expect(res.report).toEqual({
+      mode: 'rules', warnings: ['w'], unscheduled: ['u'], dropped_ungrounded: [], claude_calls: [], local_calls: [], escalated: []
+    })
+  })
+
+  it('reads which files went to which model, deduplicated', () => {
+    const res = parseScanOutput(
+      {
+        records: [],
+        _extractor: {
+          mode: 'auto',
+          claude_calls: ['a.pdf', 'a.pdf', 'b.txt'],
+          local_calls: ['b.txt', 'c.txt', 'b.txt'],
+          escalated: [{ file: 'b.txt', reason: 'local model failed (timeout)' }, 'junk']
+        },
+        _organizer: { mode: 'hybrid', claude_calls: 2, warnings: [] }
+      },
+      '/x',
+      's'
+    )
+    expect(res.report?.claude_calls).toEqual(['a.pdf', 'b.txt'])
+    expect(res.report?.local_calls).toEqual(['b.txt', 'c.txt'])
+    expect(res.report?.escalated).toEqual([{ file: 'b.txt', reason: 'local model failed (timeout)' }])
+    expect(res.organizerReport).toEqual({ mode: 'hybrid', warnings: [], claude_calls: 2 })
   })
 
   it('rejects output without records', () => {

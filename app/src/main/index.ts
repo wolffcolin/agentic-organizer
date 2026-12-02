@@ -70,6 +70,8 @@ function registerIpc(): void {
 app.whenReady().then(() => {
   registerIpc()
   createWindow()
+  // Start the local model in the background (local modes only) so the first scan doesn't wait for it.
+  void backend.warmUp?.()
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })

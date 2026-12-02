@@ -23,7 +23,7 @@ export function combineScans(
   warnings: string[] = []
 ): ScanResult {
   if (!organizer && !extractor) throw new Error('Neither the organizer nor the extractor produced results.')
-  const notes = [...warnings]
+  const notes = [...warnings, ...(organizer?.warnings ?? []), ...(extractor?.warnings ?? [])]
 
   const fromExtractor = new Map<string, FileRecord>()
   for (const r of extractor?.records ?? []) fromExtractor.set(r.id, r)

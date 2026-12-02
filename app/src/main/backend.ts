@@ -4,7 +4,7 @@ import { join, resolve } from 'path'
 import sample from '../../../shared/examples/sample-records.json'
 import { combineScans } from '../shared/combine'
 import type { ApplyResult, ApprovedPlan, ScanResult } from '../shared/types'
-import { EXTRACTOR_MODES, runExtractor, type ExtractorOptions } from './extractor'
+import { EXTRACTOR_MODES, prepareLocalModel, runExtractor, type ExtractorOptions } from './extractor'
 import { ORGANIZER_MODES, runOrganizer, type OrganizerOptions } from './organizer'
 
 /** Everything the UI needs from the Organizer/Extractor/Executor. Picked by ORGANIZER_BACKEND (see createBackend). */
@@ -12,6 +12,8 @@ export interface Backend {
   scan(folder: string): Promise<ScanResult>
   apply(plan: ApprovedPlan): Promise<ApplyResult>
   undo(): Promise<ApplyResult>
+  /** Called once when the app opens, so the first scan is fast (e.g. start the local model). Never throws. */
+  warmUp?(): Promise<void>
 }
 
 /** Returns synthetic records. Never touches the user's files. */
@@ -55,6 +57,10 @@ export class ExtractorBackend extends MockBackend {
   async scan(folder: string): Promise<ScanResult> {
     return runExtractor(folder, this.opts)
   }
+
+  async warmUp(): Promise<void> {
+    await prepareLocalModel(this.opts)
+  }
 }
 
 /**
@@ -86,6 +92,10 @@ export class RealBackend extends MockBackend {
       e.status === 'fulfilled' ? e.value : null,
       warnings
     )
+  }
+
+  async warmUp(): Promise<void> {
+    await prepareLocalModel(this.ext)
   }
 }
 
