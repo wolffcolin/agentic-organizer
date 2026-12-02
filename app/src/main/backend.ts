@@ -2,13 +2,12 @@ import { app } from 'electron'
 import { mkdir, writeFile } from 'fs/promises'
 import { join, resolve } from 'path'
 import sample from '../../../shared/examples/sample-records.json'
+import { combineScans } from '../shared/combine'
 import type { ApplyResult, ApprovedPlan, ScanResult } from '../shared/types'
-import { EXTRACTOR_MODES, runExtractor, type ExtractorMode, type ExtractorOptions } from './extractor'
+import { EXTRACTOR_MODES, runExtractor, type ExtractorOptions } from './extractor'
+import { ORGANIZER_MODES, runOrganizer, type OrganizerOptions } from './organizer'
 
-/**
- * Everything the UI needs from the Organizer/Extractor/Executor.
- * Swap MockBackend for RealBackend once teammates' CLI is ready.
- */
+/** Everything the UI needs from the Organizer/Extractor/Executor. Picked by ORGANIZER_BACKEND (see createBackend). */
 export interface Backend {
   scan(folder: string): Promise<ScanResult>
   apply(plan: ApprovedPlan): Promise<ApplyResult>
@@ -59,44 +58,70 @@ export class ExtractorBackend extends MockBackend {
 }
 
 /**
- * TODO(week of Nov 16): spawn the organizer agent (Docker) and executor via child_process.
- * Proposed CLI contract to agree with Amari/Colin:
- *   organizer scan <folder> --out <records.json>
- *   executor apply <approved-plan.json>
- *   executor undo
+ * Amari's organizer (renames/moves) and Colin's extractor (deadlines), run side by side on the same folder
+ * and combined by record id. If one of them fails, the other's records are still shown with a warning.
+ *
+ * TODO: apply/undo through Amari's executor once it exists (`executor apply <approved-plan.json>`,
+ * `executor undo`). Until then Apply only records the plan, like the mock.
  */
-export class RealBackend implements Backend {
-  async scan(): Promise<ScanResult> {
-    throw new Error('Real backend not wired yet. Waiting on the organizer CLI.')
+export class RealBackend extends MockBackend {
+  protected label = 'Organizer + extractor (no executor yet)'
+
+  constructor(
+    private org: OrganizerOptions,
+    private ext: ExtractorOptions
+  ) {
+    super()
   }
-  async apply(): Promise<ApplyResult> {
-    throw new Error('Real backend not wired yet. Waiting on the executor CLI.')
+
+  async scan(folder: string): Promise<ScanResult> {
+    const [o, e] = await Promise.allSettled([runOrganizer(folder, this.org), runExtractor(folder, this.ext)])
+    const warnings: string[] = []
+    if (o.status === 'rejected') warnings.push(`No renames or moves: ${errMsg(o.reason)}`)
+    if (e.status === 'rejected') warnings.push(`No deadlines: ${errMsg(e.reason)}`)
+    if (o.status === 'rejected' && e.status === 'rejected') throw new Error(warnings.join(' '))
+    return combineScans(
+      folder,
+      o.status === 'fulfilled' ? o.value : null,
+      e.status === 'fulfilled' ? e.value : null,
+      warnings
+    )
   }
-  async undo(): Promise<ApplyResult> {
-    throw new Error('Real backend not wired yet. Waiting on the executor CLI.')
+}
+
+function errMsg(e: unknown): string {
+  return e instanceof Error ? e.message : String(e)
+}
+
+function pickMode<T extends string>(envVar: string, modes: readonly T[]): T {
+  const mode = process.env[envVar] ?? 'rules'
+  if (!(modes as readonly string[]).includes(mode)) {
+    throw new Error(`${envVar} must be one of ${modes.join(', ')}, got "${mode}".`)
   }
+  return mode as T
 }
 
 /**
  * ORGANIZER_BACKEND = mock (default) | extractor | real
- * For extractor: EXTRACTOR_DIR (default ../extractor), EXTRACTOR_PYTHON, EXTRACTOR_MODE (rules|hybrid|claude, default rules).
+ * Extractor: EXTRACTOR_DIR (default ../extractor), EXTRACTOR_PYTHON, EXTRACTOR_MODE (rules|hybrid|claude, default rules).
+ * Organizer (real only): ORGANIZER_DIR (default ../organizer), ORGANIZER_PYTHON, ORGANIZER_MODE (rules|hybrid, default rules).
  */
 export function createBackend(): Backend {
+  const repo = resolve(app.getAppPath(), '..')
+  const ext = (): ExtractorOptions => ({
+    extractorDir: process.env.EXTRACTOR_DIR ?? join(repo, 'extractor'),
+    mode: pickMode('EXTRACTOR_MODE', EXTRACTOR_MODES)
+  })
   switch (process.env.ORGANIZER_BACKEND ?? 'mock') {
     case 'mock':
       return new MockBackend()
-    case 'extractor': {
-      const mode = process.env.EXTRACTOR_MODE ?? 'rules'
-      if (!(EXTRACTOR_MODES as readonly string[]).includes(mode)) {
-        throw new Error(`EXTRACTOR_MODE must be one of ${EXTRACTOR_MODES.join(', ')}, got "${mode}".`)
-      }
-      return new ExtractorBackend({
-        extractorDir: process.env.EXTRACTOR_DIR ?? resolve(app.getAppPath(), '..', 'extractor'),
-        mode: mode as ExtractorMode
-      })
-    }
+    case 'extractor':
+      return new ExtractorBackend(ext())
     case 'real':
-      return new RealBackend()
+      return new RealBackend(
+        { organizerDir: process.env.ORGANIZER_DIR ?? join(repo, 'organizer'), mode: pickMode('ORGANIZER_MODE', ORGANIZER_MODES) },
+        ext()
+      )
     default:
       throw new Error(`Unknown ORGANIZER_BACKEND "${process.env.ORGANIZER_BACKEND}". Use mock, extractor or real.`)
   }

@@ -121,7 +121,7 @@ export default function App() {
           {tab === 'preview' ? (
             <PreviewScreen
               records={records}
-              report={scan.report}
+              scan={scan}
               checked={checked}
               onToggle={toggle}
               onApprove={approve}

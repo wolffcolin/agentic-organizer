@@ -1,9 +1,10 @@
 import { flattenItems, LOW_CONFIDENCE, proposedPath } from '../../../shared/plan'
-import type { ExtractorReport, FileRecord } from '../../../shared/types'
+import type { FileRecord, ScanResult } from '../../../shared/types'
 
 interface Props {
   records: FileRecord[]
-  report?: ExtractorReport
+  /** Used for the "Needs attention" panel (scan warnings and both tools' reports). */
+  scan: ScanResult
   checked: Set<string>
   onToggle: (id: string) => void
   onApprove: () => void
@@ -12,14 +13,14 @@ interface Props {
   busy: boolean
 }
 
-export default function PreviewScreen({ records, report, checked, onToggle, onApprove, onUndo, onOpenFile, busy }: Props) {
+export default function PreviewScreen({ records, scan, checked, onToggle, onApprove, onUndo, onOpenFile, busy }: Props) {
   const items = flattenItems(records)
   const moves = records.filter((r) => proposedPath(r) || r.needs_user)
   const approvedMoves = moves.filter((r) => proposedPath(r) && checked.has(r.id)).length
 
   return (
     <main className="preview">
-      <Attention report={report} />
+      <Attention scan={scan} />
 
       <section>
         <h2>File changes</h2>
@@ -127,13 +128,15 @@ export default function PreviewScreen({ records, report, checked, onToggle, onAp
   )
 }
 
-/** What the extractor could not place, so the user can check it by hand. Hidden when empty. */
-function Attention({ report }: { report?: ExtractorReport }) {
-  if (!report) return null
+/** What the tools could not do or place, so the user can check it by hand. Hidden when empty. */
+function Attention({ scan }: { scan: ScanResult }) {
+  const { report, organizerReport } = scan
   const groups: [string, string[]][] = [
-    ['Warnings', report.warnings],
-    ['To-dos with no date (no exam to anchor them to)', report.unscheduled],
-    ['Dropped: date not found in the source file', report.dropped_ungrounded]
+    ['Scan problems', scan.warnings ?? []],
+    ['Organizer warnings', organizerReport?.warnings ?? []],
+    ['Extractor warnings', report?.warnings ?? []],
+    ['To-dos with no date (no exam to anchor them to)', report?.unscheduled ?? []],
+    ['Dropped: date not found in the source file', report?.dropped_ungrounded ?? []]
   ]
   const shown = groups.filter(([, list]) => list.length > 0)
   if (shown.length === 0) return null

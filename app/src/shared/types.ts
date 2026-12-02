@@ -37,6 +37,16 @@ export interface ScanResult {
   source?: string
   /** Things the extractor could not place. Comes from its `_extractor` key. */
   report?: ExtractorReport
+  /** The organizer's own report. Comes from its `_organizer` key. */
+  organizerReport?: OrganizerReport
+  /** Problems with the scan as a whole, e.g. one of the two tools failed and only the other's results are shown. */
+  warnings?: string[]
+}
+
+export interface OrganizerReport {
+  mode?: string
+  /** e.g. renamed collisions, Claude failures, dropped answers. */
+  warnings: string[]
 }
 
 export interface ExtractorReport {
