@@ -1,9 +1,9 @@
-import { existsSync } from 'fs'
+import { existsSync, readFileSync } from 'fs'
 import { join, resolve } from 'path'
 import { describe, expect, it } from 'vitest'
 import { flattenItems } from '../shared/plan'
 import { groupByWeek } from '../shared/weeks'
-import { findPython, runExtractor } from './extractor'
+import { EXTRACTOR_MODES, findPython, runExtractor } from './extractor'
 
 // Integration test: runs Colin's extractor (rules mode, offline) on its committed synthetic fixtures.
 // Skipped unless the extractor's venv exists: cd extractor && python -m venv .venv && pip install -r requirements.txt
@@ -46,6 +46,15 @@ describe.skipIf(!hasPython || !existsSync(fixtures))('runExtractor (real extract
     await expect(runExtractor(join(extractorDir, 'extractor', '__pycache__-missing'), { extractorDir })).rejects.toThrow(
       /Extractor failed/
     )
+  })
+})
+
+describe('EXTRACTOR_MODES', () => {
+  it('matches the extractor CLI (extractor/router.py MODES)', () => {
+    const src = readFileSync(join(extractorDir, 'extractor', 'router.py'), 'utf8')
+    const tuple = /^MODES\s*=\s*\(([^)]*)\)/m.exec(src)?.[1] ?? ''
+    const modes = [...tuple.matchAll(/"([^"]+)"/g)].map((m) => m[1])
+    expect([...EXTRACTOR_MODES].sort()).toEqual(modes.sort())
   })
 })
 

@@ -1,9 +1,10 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { writeFile } from 'fs/promises'
-import { isAbsolute, join, relative, resolve } from 'path'
+import { join } from 'path'
 import { toIcs } from '../shared/ics'
 import type { ApprovedPlan, PlannedItem } from '../shared/types'
 import { createBackend } from './backend'
+import { openWithTimeout, resolveSourcePath } from './openFile'
 
 const backend = createBackend()
 /** Only files under the most recently scanned folder may be opened. */
@@ -49,11 +50,10 @@ function registerIpc(): void {
 
   ipcMain.handle('open-file', async (_e, relPath: string) => {
     if (!scannedRoot) return 'No folder scanned yet.'
-    const abs = resolve(scannedRoot, relPath)
-    const rel = relative(scannedRoot, abs)
-    if (rel.startsWith('..') || isAbsolute(rel)) return 'Refusing to open a file outside the scanned folder.'
-    const err = await shell.openPath(abs)
-    return err || null
+    const target = resolveSourcePath(scannedRoot, relPath)
+    if ('error' in target) return target.error
+    // Never block the UI on the desktop opener (it can hang on Linux); give up after a few seconds.
+    return openWithTimeout((p) => shell.openPath(p), target.abs)
   })
 
   ipcMain.handle('export-ics', async (_e, items: PlannedItem[]) => {

@@ -57,7 +57,7 @@ Optional settings (defaults in brackets):
 
 | Variable | Meaning |
 | --- | --- |
-| `EXTRACTOR_MODE` | [`rules`] offline, nothing leaves the machine. `hybrid`, `claude` send some file text to `claude -p`. |
+| `EXTRACTOR_MODE` | [`rules`] offline. `hybrid-local` (recommended with a model) and `local` use the local model via `shared/orgllm`; nothing leaves the machine in these three. `hybrid`, `claude` and `auto` can send file text, and calendar-grid PDFs as files, to `claude -p` (`auto` only when the local model's answer can't be trusted). |
 | `ORGANIZER_MODE` | [`rules`] offline. `hybrid` sends up to 2,500 characters of page one of unsure files to `claude -p`. |
 | `EXTRACTOR_DIR`, `ORGANIZER_DIR` | Where each part lives [`../extractor`, `../organizer`]. |
 | `EXTRACTOR_PYTHON`, `ORGANIZER_PYTHON` | Python to run it with [that part's `.venv`, then `python` on PATH]. |
