@@ -18,9 +18,17 @@ from .classify import Guess, classify, known_classes
 from .propose import propose, resolve_collisions
 from .readers import list_files, open_file
 
-MODES = ("rules", "hybrid")
+# Same names as the extractor's modes. Unsure files go to these model tiers, in order:
+TIERS_FOR_MODE = {
+    "rules": [],                    # no model at all (default)
+    "hybrid": ["claude"],           # claude -p; file text leaves the machine
+    "hybrid-local": ["local"],      # local Qwen through Ollama; nothing leaves the machine
+    "auto": ["local", "claude"],    # local first; Claude only when the local answer can't be used
+}
+MODES = tuple(TIERS_FOR_MODE)
 ASK_BELOW = 0.60     # below this the user is asked before anything moves (proposal: "low confidence ... ask")
-CLAUDE_BELOW = 0.80  # hybrid: files under this get a second opinion from Claude
+MODEL_BELOW = 0.80   # files under this get a model's second opinion in the model modes
+CLAUDE_BELOW = MODEL_BELOW  # old name, kept for anything that imported it
 SCHEMA_PATH = Path(__file__).resolve().parents[2] / "shared" / "handoff.schema.json"
 
 TYPE_WORDS = {"syllabus": "syllabus", "lecture": "lecture notes", "homework": "homework",
@@ -46,15 +54,26 @@ def _question(name: str, g: Guess, kind: str, error: str | None) -> str:
 
 
 def scan(root: Path, *, mode: str = "rules", class_map: dict[str, str] | None = None,
-         runner: Callable[[str], str] | None = None) -> dict:
+         runner: Callable[[str, str], str] | None = None) -> dict:
+    """`runner(prompt, tier) -> reply` replaces the real model calls (tests); by default orgllm is used."""
     if mode not in MODES:
         raise ValueError(f"mode must be one of {MODES}")
     root = Path(root).resolve()
     files = list_files(root)
     rels = [f.relative_to(root).as_posix() for f in files]
     known = known_classes(rels, class_map)
+    # claude_calls / local_calls stay counts (the app's privacy panel reads them as numbers);
+    # the *_files lists and `escalated` ({file, reason}, as in the extractor) name the files.
     report = {"mode": mode, "files": len(files), "pages_read": 0, "pages_total": 0,
-              "claude_calls": 0, "asked_user": 0, "warnings": []}
+              "local_calls": 0, "claude_calls": 0, "local_files": [], "claude_files": [], "escalated": [],
+              "asked_user": 0, "warnings": []}
+    tiers = TIERS_FOR_MODE[mode]
+    usable = {t: True if runner else llm.tier_available(t) for t in tiers}
+    for t in tiers:
+        if not usable[t]:
+            report["warnings"].append(
+                "local model not running (start it: cd shared && python -m orgllm up); used the rules' answers"
+                if t == "local" else "claude CLI not found; used the rules' answers")
     records = []
 
     for path, rel in zip(files, rels):
@@ -65,21 +84,9 @@ def scan(root: Path, *, mode: str = "rules", class_map: dict[str, str] | None = 
         first_page = f.page(0) if f.page_count else ""
         title = f.title
 
-        if mode == "hybrid" and g.confidence < CLAUDE_BELOW and first_page.strip():
-            report["claude_calls"] += 1
-            op, warn = llm.ask(rel, f.title, first_page, known, set((class_map or {}).values()),
-                               **({"runner": runner} if runner else {}))
-            if warn:
-                report["warnings"].append(warn)
-            if op and op.cls and (op.cls == g.cls or op.confidence > g.confidence):
-                g.confidence = max(g.confidence, op.confidence) if op.cls == g.cls else op.confidence
-                if op.cls != g.cls:
-                    g.reasons = [f"Claude: {op.reason}"]
-                    g.runner_up = g.cls
-                g.cls, g.origin = op.cls, "claude"
-                if g.kind.doc_type == "notes" and op.doc_type:
-                    g.kind.doc_type = op.doc_type
-                title = title or op.topic
+        if tiers and g.confidence < MODEL_BELOW and first_page.strip():
+            title = _second_opinion(rel, f.title, title, first_page, g, known, class_map, tiers, usable,
+                                    runner, report)
 
         name, folder = propose(rel, g, title, first_page)
         needs_user = g.cls is None or g.confidence < ASK_BELOW
@@ -106,6 +113,45 @@ def scan(root: Path, *, mode: str = "rules", class_map: dict[str, str] | None = 
             "records": records, "_organizer": report}
 
 
+def _second_opinion(rel, file_title, title, first_page, g: Guess, known, class_map, tiers, usable, runner,
+                    report) -> str | None:
+    """Ask the mode's tiers in order until one gives a usable class; update g in place. Returns the title."""
+    allowed = set((class_map or {}).values())
+    why_escalate = None
+    for i, tier in enumerate(tiers):
+        if not usable[tier]:
+            why_escalate = "local model not running"
+            continue
+        if tier == "claude":
+            report["claude_calls"] += 1
+            report["claude_files"].append(rel)  # counted as sent even if the call then fails
+            if i > 0:
+                report["escalated"].append({"file": rel, "reason": why_escalate or "local answer unusable"})
+        else:
+            report["local_calls"] += 1
+            report["local_files"].append(rel)
+        op, warn = llm.ask(rel, file_title, first_page, known, allowed, tier=tier,
+                           **({"runner": runner} if runner else {}))
+        if warn:
+            report["warnings"].append(warn)
+        if op and op.cls:
+            if op.cls == g.cls or op.confidence > g.confidence:
+                g.confidence = max(g.confidence, op.confidence) if op.cls == g.cls else op.confidence
+                if op.cls != g.cls:
+                    who = "local model" if tier == "local" else "Claude"
+                    g.reasons = [f"{who}: {op.reason}"]
+                    g.runner_up = g.cls
+                g.cls, g.origin = op.cls, tier
+                if g.kind.doc_type == "notes" and op.doc_type:
+                    g.kind.doc_type = op.doc_type
+                title = title or op.topic
+            break  # a grounded class: no need to ask a bigger model
+        why_escalate = ("local model failed" if op is None and warn and "unavailable" in warn
+                        else "local answer failed the ground check" if op is None
+                        else "local model could not tell the class")
+    return title
+
+
 def _summary(g: Guess, page_count: int, title: str | None, error: str | None) -> str:
     what = TYPE_WORDS.get(g.kind.doc_type, "file")
     head = f"{g.cls or 'Unclassified'} {what}"
@@ -115,7 +161,7 @@ def _summary(g: Guess, page_count: int, title: str | None, error: str | None) ->
         return f"{head} (not read: {error})"
     if page_count:
         head += f" (classified from {g.pages_read} of {page_count} page{'s' if page_count != 1 else ''}"
-        head += ", by Claude)" if g.origin == "claude" else ")"
+        head += {"claude": ", by Claude)", "local": ", by the local model)"}.get(g.origin, ")")
     return head + "."
 
 

@@ -25,8 +25,10 @@ Options:
 
 | Option | Meaning |
 | --- | --- |
-| `--mode rules` | Default. Fully offline: no file content leaves the computer. |
-| `--mode hybrid` | Rules first; files the rules are unsure about (confidence below 0.80) also go to `claude -p`. |
+| `--mode rules` | Default. Fully offline, no model: no file content leaves the computer. |
+| `--mode hybrid-local` | Rules first; files the rules are unsure about (confidence below 0.80) also go to the local model (Qwen through Ollama). Nothing leaves the computer. |
+| `--mode hybrid` | Rules first; unsure files go to `claude -p`, so their excerpt leaves the computer. |
+| `--mode auto` | Rules first; unsure files go to the local model, and to `claude -p` only when the local answer can't be used. |
 | `--class-map map.json` | `{"alias": "CLASS"}` for courses a file names in words, e.g. `{"Coding with AI Agents": "CSCI498"}`. |
 | `--out records.json` | Where to write the records (default: stdout). |
 
@@ -90,12 +92,25 @@ exists, the later one becomes `_2`, `_3`, compared without regard to case as Win
 could only go by its name, which has no course code. Which class is it from?"* A file with no course found
 gets no proposed move at all.
 
-**6. Hybrid mode: a second opinion from Claude** (`llm.py`). Only for readable files under 0.80 confidence.
-What is sent: the file's path relative to the scanned folder, its title, the course codes already in the
-folder, and at most 2,500 characters of page one. Claude's answer is capped at 0.85 confidence and is
-accepted only if the course it names already appears in the folder, the class map, or the file itself. An
-invented course is dropped with a warning and the user is asked. If `claude -p` fails (not installed, usage
-limit), the rules' answer stands and the scan finishes.
+**6. Model modes: a second opinion** (`llm.py`). Only for readable files under 0.80 confidence, and only in
+`hybrid-local`, `hybrid` or `auto`. Every call goes through the team's shared client,
+[`shared/orgllm`](../shared/orgllm), which reaches either the local model (`qwen3.5:4b` through Ollama by
+default, `ORGANIZER_LOCAL_MODEL` to change it; start it with `cd shared && python -m orgllm up`) or
+`claude -p`. What is sent: the file's path relative to the scanned folder, its title, the course codes
+already in the folder, and at most 2,500 characters of page one. With the local model none of it leaves
+the computer.
+
+| Tier | Confidence cap |
+| --- | --- |
+| Local model | 0.75 (a small model is trusted less) |
+| Claude | 0.85 |
+
+An answer is accepted only if the course it names already appears in the folder, the class map, or the
+file itself. An invented course is dropped with a warning and the user is asked. In `auto`, a file goes on
+to Claude only when the local model is not running, fails, gives a course that fails that check, or can't
+tell; the reason is recorded in `escalated`. If a model is not there at all (Ollama not running, `claude`
+not installed), the scan warns once and keeps the rules' answers; if a call fails (usage limit, timeout),
+it warns for that file and keeps the rules' answer. Either way the scan finishes.
 
 ## Sandbox: scanning inside Docker
 
@@ -130,7 +145,8 @@ reach the internet     blocked: Network is unreachable
 running as uid 10001
 ```
 
-Only `rules` mode runs in the sandbox, because hybrid mode needs the network to reach `claude -p`. The
+Only `rules` mode runs in the sandbox, because the model modes need the network to reach Ollama or
+`claude -p`. The
 class map is passed in as an argument (`--class-map-json`), since the container can read nothing but
 `/data`. The executor deliberately runs outside the sandbox, on the host, and only with an approved plan.
 `Dockerfile.dockerignore` sends only the organizer package, its runtime requirements and the shared schema
@@ -187,8 +203,11 @@ app may ignore:
 }
 ```
 
-`_organizer` reports the mode, files scanned, pages read out of pages total, Claude calls, how many files
-ask the user, and warnings (renamed collisions, Claude failures, dropped answers).
+`_organizer` reports the mode, files scanned, pages read out of pages total, how many files ask the user,
+and warnings (renamed collisions, model failures, dropped answers). For the models it gives
+`local_calls` and `claude_calls` as numbers (the app's privacy panel reads them), `local_files` and
+`claude_files` naming the files each one saw, and `escalated` (`{file, reason}`, as in the extractor) for
+files `auto` passed on to Claude.
 
 Record ids are `"f" + sha1(relative path)[:8]`, the same formula the extractor uses, so the app can merge
 the organizer's and the extractor's record for one file by id.
@@ -202,7 +221,9 @@ temporary folder; no real user files are used or committed. They check that:
 - the output matches the shared schema and the extractor's ids
 - a scan leaves every file byte-for-byte unchanged (SHA-256 before and after)
 - reading stops early, prerequisites don't win, ties ask, collisions are numbered, existing files are never targeted
-- hybrid mode asks Claude only about unsure files, accepts grounded answers, drops invented ones and survives Claude failing (with a fake Claude, so tests never use the real one)
+- the model modes ask only about unsure files, accept grounded answers, drop invented ones and survive a
+  model failing; `auto` goes to Claude only when the local answer can't be used (with a fake model, so tests
+  never call Ollama or Claude)
 - apply then undo leaves every file and folder exactly as before (SHA-256 of every file); rejected moves leave
   their files untouched; each kind of bad move rejects the whole plan with nothing changed; a failure halfway
   rolls back; undo reports edited files and never overwrites a new file
@@ -212,6 +233,7 @@ temporary folder; no real user files are used or committed. They check that:
 
 ## Not yet
 
-- **App wiring**: the app's `ORGANIZER_BACKEND=real` slot.
+- **App wiring**: the app's `ORGANIZER_BACKEND=real` slot; its `ORGANIZER_MODES` list needs `hybrid-local`
+  and `auto` added.
 - **Measurement**: the 5 examples and a 20-file sample labeled by our user (target: at least 80% right).
-- Local model (Qwen) for private steps; image/OCR reading; the SQLite index.
+- Image/OCR reading; the SQLite index.

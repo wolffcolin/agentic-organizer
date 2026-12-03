@@ -123,14 +123,15 @@ def test_extractor_fixture_folder():
     assert targets["DSCI475/announcement_nov8.txt"] == "DSCI475/Announcements/DSCI475_Announcement.txt"
 
 
-# ---- hybrid mode, with a fake Claude so tests never call the real one --------------------
+# ---- model modes, with a fake model so tests never call Ollama or Claude -----------------
 
-def fake(reply):
+def fake(reply, by_tier=None):
+    """A stand-in for orgllm. `by_tier` gives a different reply per tier; `calls` records (tier, prompt)."""
     calls = []
 
-    def runner(prompt):
-        calls.append(prompt)
-        return reply
+    def runner(prompt, tier):
+        calls.append((tier, prompt))
+        return (by_tier or {}).get(tier, reply)
     return runner, calls
 
 
@@ -164,11 +165,81 @@ def test_hybrid_drops_an_invented_class(tmp_path):
 def test_hybrid_survives_claude_failing(tmp_path):
     make_docx(tmp_path / "meeting.docx", "Sprint notes", ["text"])
 
-    def boom(prompt):
+    def boom(prompt, tier):
         raise RuntimeError("usage limit")
     payload = scan(tmp_path, mode="hybrid", runner=boom)
     assert payload["records"][0]["needs_user"]
     assert any("unavailable" in w for w in payload["_organizer"]["warnings"])
+    assert payload["_organizer"]["claude_files"] == ["meeting.docx"]  # counted as sent even though it failed
+
+
+GROUNDED = ('{"class": "CSCI498", "doc_type": "notes", "topic": "Agent Loop", '
+            '"confidence": 0.9, "reason": "agent loop is CSCI 498 material"}')
+NO_CLASS = '{"class": null, "confidence": 0.2, "reason": "cannot tell"}'
+
+
+def unsure_folder(tmp_path):
+    (tmp_path / "CSCI498").mkdir()
+    make_docx(tmp_path / "CSCI498" / "x.docx", None, ["placeholder"])
+    make_docx(tmp_path / "meeting.docx", "Sprint notes", ["We discussed the agent loop and tool calls."])
+    return tmp_path
+
+
+def test_hybrid_local_never_calls_claude(tmp_path):
+    runner, calls = fake(GROUNDED)
+    payload = scan(unsure_folder(tmp_path), mode="hybrid-local", runner=runner)
+    r = by_path(payload)["meeting.docx"]
+    assert [t for t, _ in calls] == ["local"]
+    assert r["class"] == "CSCI498" and r["confidence"] == 0.75  # the local model is capped lower than Claude
+    assert "by the local model" in r["summary"]
+    rep = payload["_organizer"]
+    assert rep["local_calls"] == 1 and rep["claude_calls"] == 0 and rep["claude_files"] == []
+
+
+def test_auto_stays_local_when_the_local_answer_is_grounded(tmp_path):
+    runner, calls = fake(GROUNDED)
+    payload = scan(unsure_folder(tmp_path), mode="auto", runner=runner)
+    assert [t for t, _ in calls] == ["local"]
+    assert payload["_organizer"]["escalated"] == []
+
+
+@pytest.mark.parametrize("local_reply, reason", [
+    (NO_CLASS, "could not tell"),
+    ('{"class": "PHYS999", "confidence": 0.9, "reason": "guess"}', "ground check"),
+    ("not json at all", "ground check"),
+])
+def test_auto_escalates_to_claude_when_the_local_answer_is_unusable(tmp_path, local_reply, reason):
+    runner, calls = fake(GROUNDED, by_tier={"local": local_reply})
+    payload = scan(unsure_folder(tmp_path), mode="auto", runner=runner)
+    assert [t for t, _ in calls] == ["local", "claude"]
+    rep = payload["_organizer"]
+    assert rep["claude_files"] == ["meeting.docx"]
+    assert len(rep["escalated"]) == 1 and reason in rep["escalated"][0]["reason"]
+    assert by_path(payload)["meeting.docx"]["class"] == "CSCI498"
+
+
+def test_a_stopped_local_model_costs_no_calls(tmp_path, monkeypatch):
+    from organizer import llm
+    monkeypatch.setattr(llm, "tier_available", lambda tier: False)
+    monkeypatch.setattr(llm, "run_model", lambda *a: pytest.fail("must not call a model that is not running"))
+    payload = scan(unsure_folder(tmp_path), mode="hybrid-local")
+    rep = payload["_organizer"]
+    assert rep["local_calls"] == 0 and any("orgllm up" in w for w in rep["warnings"])
+    assert by_path(payload)["meeting.docx"]["needs_user"]
+
+
+def test_real_calls_go_through_orgllm(monkeypatch):
+    from organizer import llm
+    seen = {}
+
+    def complete(prompt, tier, **kw):
+        seen.update(tier=tier, **kw)
+        return NO_CLASS
+    monkeypatch.setattr(llm.orgllm, "complete", complete)
+    llm.ask("a.docx", None, "text", set(), set(), tier="local")
+    assert seen["tier"] == "local" and seen["json"] is True
+    llm.ask("a.docx", None, "text", set(), set(), tier="claude")
+    assert seen["tier"] == "claude" and seen["json"] is False
 
 
 def test_cli_writes_valid_json(five_examples, tmp_path, capsys):
