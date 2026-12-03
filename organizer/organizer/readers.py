@@ -168,10 +168,15 @@ def list_files(root: Path) -> list[Path]:
     Hidden files and tool folders are skipped."""
     root = Path(root)
     out = []
-    for p in sorted(root.rglob("*")):
+    for p in root.rglob("*"):
         rel = p.relative_to(root).parts
         if any(part in SKIP_DIRS or part.startswith(".") for part in rel):
             continue
         if p.is_file():
             out.append(p)
-    return out
+    # One order on every OS (Windows paths compare ignoring case, Linux paths don't), so the same
+    # folder always gets the same proposals, including which of two colliding files becomes _2.
+    def key(p: Path) -> tuple[str, str]:
+        rel = p.relative_to(root).as_posix()
+        return rel.casefold(), rel
+    return sorted(out, key=key)

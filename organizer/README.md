@@ -97,6 +97,45 @@ accepted only if the course it names already appears in the folder, the class ma
 invented course is dropped with a warning and the user is asked. If `claude -p` fails (not installed, usage
 limit), the rules' answer stands and the scan finishes.
 
+## Sandbox: scanning inside Docker
+
+`scan <folder> --sandbox` runs the same scan inside a Docker container that cannot change or send out
+the user's files, and returns the same records as a normal scan. It needs Docker Desktop running;
+the first run builds the image (`agentic-organizer:sandbox`, about 220 MB, a minute or two).
+
+```bash
+.venv/Scripts/python -m organizer scan <folder> --sandbox --out records.json
+# or build the image yourself, from the repo root:
+docker build -f organizer/Dockerfile -t agentic-organizer:sandbox .
+```
+
+The container (`Dockerfile`, started by `sandbox.py`) gets:
+
+| Restriction | Docker flag | Effect |
+| --- | --- | --- |
+| The folder is mounted read-only at `/data` | `--mount ...,readonly` | no file can be created, edited, renamed or deleted |
+| Its own file system is read-only too | `--read-only` (a small `/tmp` is allowed) | the program cannot change itself |
+| No network | `--network none` | no file content can leave the machine |
+| Not root, no Linux capabilities, no privilege escalation | `USER 10001`, `--cap-drop ALL`, `--security-opt no-new-privileges` | nothing can lift those limits |
+| Memory and process limits | `--memory 1g`, `--pids-limit 128` | a bad file cannot exhaust the computer |
+
+Inside the sandbox, each write and network attempt is refused:
+
+```
+create /data/new.txt   blocked: Read-only file system
+edit a syllabus        blocked: Read-only file system
+rename a file          blocked: Read-only file system
+delete a file          blocked: Read-only file system
+reach the internet     blocked: Network is unreachable
+running as uid 10001
+```
+
+Only `rules` mode runs in the sandbox, because hybrid mode needs the network to reach `claude -p`. The
+class map is passed in as an argument (`--class-map-json`), since the container can read nothing but
+`/data`. The executor deliberately runs outside the sandbox, on the host, and only with an approved plan.
+`Dockerfile.dockerignore` sends only the organizer package, its runtime requirements and the shared schema
+into the build, never a venv or `private/` files.
+
 ## Executor: apply and undo
 
 The executor (`executor.py`) is the only code that changes files, and it only makes the moves the user
@@ -167,10 +206,12 @@ temporary folder; no real user files are used or committed. They check that:
 - apply then undo leaves every file and folder exactly as before (SHA-256 of every file); rejected moves leave
   their files untouched; each kind of bad move rejects the whole plan with nothing changed; a failure halfway
   rolls back; undo reports edited files and never overwrites a new file
+- inside the sandbox, seven kinds of writes fail with "Read-only file system", the executor cannot move a
+  file, there is no network and the user is not root, and the sandboxed scan returns exactly the host's
+  records (these tests skip themselves when Docker is not running)
 
 ## Not yet
 
-- **Docker sandbox**: running the scan with the folder mounted read-only, with a test that a write fails.
 - **App wiring**: the app's `ORGANIZER_BACKEND=real` slot.
 - **Measurement**: the 5 examples and a 20-file sample labeled by our user (target: at least 80% right).
 - Local model (Qwen) for private steps; image/OCR reading; the SQLite index.

@@ -8,7 +8,7 @@ import json
 import sys
 from pathlib import Path
 
-from . import executor
+from . import executor, sandbox
 from .propose import target_of
 from .scan import MODES, scan, validate
 
@@ -26,6 +26,9 @@ def main(argv: list[str] | None = None) -> int:
     sc.add_argument("--mode", choices=MODES, default="rules",
                     help="rules: offline (default). hybrid: unsure files also go to claude -p")
     sc.add_argument("--class-map", type=Path, help='JSON {"alias": "CLASS"}, e.g. {"Coding with AI Agents": "CSCI498"}')
+    sc.add_argument("--class-map-json", help="the class map as a JSON string (used inside the sandbox)")
+    sc.add_argument("--sandbox", action="store_true",
+                    help="run the scan in the Docker sandbox: folder mounted read-only, no network (rules mode)")
     sc.add_argument("--out", type=Path, help="write records JSON here (default: stdout)")
     ap_apply = sub.add_parser("apply", help="make the moves in an approved plan (writes an undo log first)")
     ap_apply.add_argument("plan", type=Path, help="approvedPlan JSON from the app")
@@ -50,7 +53,19 @@ def main(argv: list[str] | None = None) -> int:
         print(f"not a folder: {args.folder}", file=sys.stderr)
         return 1
     cmap = json.loads(args.class_map.read_text(encoding="utf-8")) if args.class_map else None
-    payload = scan(args.folder, mode=args.mode, class_map=cmap)
+    if args.class_map_json:
+        cmap = json.loads(args.class_map_json)
+    if args.sandbox:
+        if args.mode != "rules":
+            print("the sandbox has no network, so it runs rules mode only", file=sys.stderr)
+            return 1
+        try:
+            payload = sandbox.scan_in_sandbox(args.folder, class_map=cmap)
+        except sandbox.SandboxError as e:
+            print(f"sandbox: {e}", file=sys.stderr)
+            return 3
+    else:
+        payload = scan(args.folder, mode=args.mode, class_map=cmap)
     errs = validate(payload)
     if errs:
         print("schema errors:\n  " + "\n  ".join(errs), file=sys.stderr)
