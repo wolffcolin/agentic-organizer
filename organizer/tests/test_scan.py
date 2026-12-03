@@ -106,6 +106,21 @@ def test_doc_kind_and_topic():
     assert (k.doc_type, k.chapter) == ("study_guide", 7)
     assert topic_from("Lecture 7: Eigenvalues and Eigenvectors", "lecture") == "Eigenvalues_Eigenvectors"
     assert topic_from("DSCI475 announcement - HW4 extension", "announcement") == "HW4_Extension"
+    assert topic_from("announcement_nov8", "announcement") is None  # no repeated "Announcement", no date
+    assert topic_from("lecture_07_linear_maps", "lecture") == "Linear_Maps"
+
+
+def test_extractor_fixture_folder():
+    """The team update's two checks, on Colin's fixture folder (extractor/tests/fixtures/semester)."""
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[2] / "extractor" / "tests" / "fixtures" / "semester"
+    if not root.is_dir():
+        pytest.skip("extractor fixtures not on this branch")
+    targets = {r["path"]: target_of(r) for r in scan(root)["records"]}
+    # a syllabus already in its class folder is renamed in place (proposed_folder null = no move)
+    assert targets["CSCI498/syllabus.txt"] == "CSCI498/CSCI498_Syllabus.txt"
+    assert targets["DSCI475/syllabus.txt"] == "DSCI475/DSCI475_Syllabus.txt"
+    assert targets["DSCI475/announcement_nov8.txt"] == "DSCI475/Announcements/DSCI475_Announcement.txt"
 
 
 # ---- hybrid mode, with a fake Claude so tests never call the real one --------------------

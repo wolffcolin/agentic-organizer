@@ -6,6 +6,7 @@ import json
 import sys
 from pathlib import Path
 
+from .propose import target_of
 from .scan import MODES, scan, validate
 
 
@@ -36,7 +37,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     for r in payload["records"]:
-        to = "/".join(x for x in (r["proposed_folder"], r["proposed_name"]) if x) or "(keep)"
+        to = target_of(r) or "(keep)"  # full path after the change, even when only the name changes
         flag = "  ASK" if r["needs_user"] else ""
         print(f"{r['confidence']:.2f}  {r['class'] or '?':<8} {r['path']}  ->  {to}{flag}", file=sys.stderr)
     rep = payload["_organizer"]

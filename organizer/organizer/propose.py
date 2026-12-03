@@ -65,7 +65,11 @@ def topic_from(text: str | None, doc_type: str, max_words: int = 3) -> str | Non
     """'Lecture 7: Eigenvalues and Eigenvectors' -> 'Eigenvalues_Eigenvectors'."""
     if not text:
         return None
-    s = CODE_RE.sub(" ", text)
+    # File names use _ and - for spaces; "announcement_nov8" must read as "announcement nov 8"
+    # or the word and date rules below (which need word boundaries) miss them.
+    s = re.sub(r"[_]+", " ", text)
+    s = re.sub(r"\b(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)(\d{1,2})\b", r"\1 \2", s, flags=re.I)
+    s = CODE_RE.sub(" ", s)
     s = SEMESTER.sub(" ", s)
     s = DATE.sub(" ", s)
     if doc_type in KIND_WORDS:
