@@ -13,6 +13,8 @@ class Doc:
     ref_date: date            # anchor used to infer missing years
     cls: str | None = None
     is_syllabus: bool = False
+    warnings: list[str] = field(default_factory=list)   # reader notes carried into the report
+    items: list | None = None   # structured sources (Canvas .ics) bring their items; no text extraction
 
     @property
     def lines(self) -> list[str]:
@@ -36,7 +38,7 @@ class Item:
     quote: str = ""           # exact source text that supports the item
     time: str | None = None
     confidence: float = 0.8
-    origin: str = "rules"     # rules | claude
+    origin: str = "rules"     # rules | local | claude
     override_hint: bool = False   # source says the date was moved/changed
     anchor: str | None = None     # for undated to-dos: midterm | final | exam
     doc_date: date | None = None

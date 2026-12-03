@@ -8,9 +8,20 @@ from .models import Item
 from .rules import canon_label, find_labels, label_key
 
 
+def _title_key(text: str) -> str:
+    """Key for a Canvas title: only a title that IS a label ("Homework 2", "HW 2") matches the syllabus'
+    label; "L15 Quiz" or "Project 4: Demo video" keep their whole title so they stay distinct."""
+    lbs = find_labels(text)
+    if lbs and canon_label(lbs[0].text).lower() == canon_label(text).lower():
+        return label_key(text)
+    return re.sub(r"[^a-z0-9]+", "", text.lower())
+
+
 def _key(it: Item, cls: str | None) -> tuple:
     if it.type == "todo":
         return (cls, "todo", re.sub(r"[^a-z0-9]+", "", it.text.lower()))
+    if it.origin == "ical":
+        return (cls, _title_key(it.text))
     return (cls, label_key(it.text))
 
 
@@ -58,12 +69,16 @@ def merge_items(items: list[Item], classes: dict[str, str | None]) -> tuple[list
     # a file that lists the same label on several dates ("Monthly homework due" x3) has distinct
     # occurrences, not a conflict, so those keys also include the date
     seen: dict[tuple, dict[str, set]] = {}
+    seen_text: dict[tuple, dict[str, set]] = {}      # text sources only: a calendar feed never offers "slots"
     for it in items:
         if it.date is not None:
-            seen.setdefault(_key(it, classes.get(it.source)), {}).setdefault(it.source, set()).add(it.date)
+            k0 = _key(it, classes.get(it.source))
+            seen.setdefault(k0, {}).setdefault(it.source, set()).add(it.date)
+            if it.origin != "ical":
+                seen_text.setdefault(k0, {}).setdefault(it.source, set()).add(it.date)
     multi = {k for k, per in seen.items() if any(len(ds) > 1 for ds in per.values())}
 
-    slots = _slot_clusters(seen)
+    slots = _slot_clusters(seen_text)
     slot_keys: set[tuple] = set()
     groups: dict[tuple, list[Item]] = {}
     order: list[tuple] = []
@@ -93,14 +108,14 @@ def merge_items(items: list[Item], classes: dict[str, str | None]) -> tuple[list
             first.sources = list(dict.fromkeys(i.source for i in dated))
             first.confidence = max(i.confidence for i in dated)
             lbs = find_labels(first.text)
-            if lbs and first.type != "todo":
+            if lbs and first.type != "todo" and first.origin != "ical":
                 first.text = canon_label(lbs[0].text)
             first.note = ("Several slots are listed (" + ", ".join(_fmt(d) for d in [first.date] + first.alternates)
                           + "); you only need one. Dated at the earliest.")
             out.append(first)
             continue
         winner = _pick_winner(dated)
-        if winner.type != "todo":
+        if winner.type != "todo" and winner.origin != "ical":
             lbs = find_labels(winner.text)
             if lbs:
                 winner.text = canon_label(lbs[0].text)

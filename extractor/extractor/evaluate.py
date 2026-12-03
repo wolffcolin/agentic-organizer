@@ -16,7 +16,7 @@ import sys
 from pathlib import Path
 
 from . import router
-from .readers import iter_files, load_doc
+from .readers import iter_files, load_docs
 from .rules import label_key
 
 
@@ -50,7 +50,7 @@ def main(argv=None) -> int:
     ap.add_argument("--mode", choices=router.MODES, default="rules")
     args = ap.parse_args(argv)
     gold = {k: v for k, v in json.loads(args.gold.read_text()).items() if not k.startswith("_")}
-    docs = [load_doc(f, root) for f, root in iter_files(args.inputs)]
+    docs = [d for f, root in iter_files(args.inputs) for d in load_docs(f, root)]
     items, _ = router.run(docs, args.mode)
     res = score(items, gold)
     for path, r in res.items():

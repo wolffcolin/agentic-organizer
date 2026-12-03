@@ -225,11 +225,17 @@ def test_calendar_grid_gives_warning_not_wrong_dates():
     assert any("calendar-grid" in w for w in report["warnings"])
 
 
-def test_grid_documents_are_not_sent_to_claude_in_hybrid():
+def test_grid_documents_go_to_claude_only_in_modes_that_allow_it():
     text = "Week Monday Tuesday Wednesday Thursday Friday\n1 January 9 January 10 January 11 January 12 January 13\n"
-    calls = []
-    router.run([mk(text, ref=date(2023, 1, 9))], "hybrid", call=lambda p: calls.append(p) or '{"items":[]}')
-    assert calls == []
+    for mode in ("hybrid", "claude"):
+        calls = []
+        router.run([mk(text, ref=date(2023, 1, 9))], mode, call=lambda p: calls.append(p) or '{"items":[]}')
+        assert len(calls) == 1 and "weekly calendar grid" in calls[0], mode
+    for mode in ("rules", "local", "hybrid-local"):
+        calls = []
+        _, report = router.run([mk(text, ref=date(2023, 1, 9))], mode, call=lambda p: calls.append(p) or '{"items":[]}')
+        if mode != "local":
+            assert calls == [] and any("only be read with Claude" in w for w in report["warnings"]), mode
 
 
 # ---------- slot groups: several days offered for one item, you only need one ----------
