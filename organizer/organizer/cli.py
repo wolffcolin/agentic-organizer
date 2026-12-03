@@ -1,4 +1,6 @@
-"""organizer scan <folder> [--mode rules|hybrid] [--class-map map.json] [--out records.json]"""
+"""organizer scan <folder> [--mode rules|hybrid] [--class-map map.json] [--out records.json]
+organizer apply <approved-plan.json> [--dry-run]
+organizer undo <folder> [--log <undo log>]"""
 from __future__ import annotations
 
 import argparse
@@ -6,6 +8,7 @@ import json
 import sys
 from pathlib import Path
 
+from . import executor
 from .propose import target_of
 from .scan import MODES, scan, validate
 
@@ -24,7 +27,24 @@ def main(argv: list[str] | None = None) -> int:
                     help="rules: offline (default). hybrid: unsure files also go to claude -p")
     sc.add_argument("--class-map", type=Path, help='JSON {"alias": "CLASS"}, e.g. {"Coding with AI Agents": "CSCI498"}')
     sc.add_argument("--out", type=Path, help="write records JSON here (default: stdout)")
+    ap_apply = sub.add_parser("apply", help="make the moves in an approved plan (writes an undo log first)")
+    ap_apply.add_argument("plan", type=Path, help="approvedPlan JSON from the app")
+    ap_apply.add_argument("--dry-run", action="store_true", help="check the plan and list the moves; change nothing")
+    ap_undo = sub.add_parser("undo", help="move the files of the last applied plan back and check their hashes")
+    ap_undo.add_argument("folder", type=Path)
+    ap_undo.add_argument("--log", type=Path, help="a specific undo log (default: the newest not yet undone)")
     args = ap.parse_args(argv)
+
+    if args.cmd == "apply":
+        try:
+            plan = json.loads(args.plan.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as e:
+            return _result({"ok": False, "moved": 0, "message": f"Could not read the plan: {e}"})
+        return _result(executor.apply(plan, dry_run=args.dry_run))
+    if args.cmd == "undo":
+        if not args.folder.is_dir():
+            return _result({"ok": False, "moved": 0, "message": f"not a folder: {args.folder}"})
+        return _result(executor.undo(args.folder, log_path=args.log))
 
     if not args.folder.is_dir():
         print(f"not a folder: {args.folder}", file=sys.stderr)
@@ -52,6 +72,15 @@ def main(argv: list[str] | None = None) -> int:
     else:
         print(text)
     return 0
+
+
+def _result(res: dict) -> int:
+    """The app reads the JSON on stdout ({ok, moved, message}); people read the message on stderr."""
+    print(res["message"], file=sys.stderr)
+    for line in res.get("would_move", []):
+        print(f"  {line}", file=sys.stderr)
+    print(json.dumps(res, ensure_ascii=False))
+    return 0 if res["ok"] else 1
 
 
 if __name__ == "__main__":

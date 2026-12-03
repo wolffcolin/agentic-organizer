@@ -97,6 +97,38 @@ accepted only if the course it names already appears in the folder, the class ma
 invented course is dropped with a warning and the user is asked. If `claude -p` fails (not installed, usage
 limit), the rules' answer stands and the scan finishes.
 
+## Executor: apply and undo
+
+The executor (`executor.py`) is the only code that changes files, and it only makes the moves the user
+approved in the app: the `approvedPlan` from the shared schema, `{root, approved_moves: [{id, from, to}]}`,
+with paths relative to `root`.
+
+```bash
+.venv/Scripts/python -m organizer apply approved-plan.json [--dry-run]
+.venv/Scripts/python -m organizer undo <folder> [--log <undo log>]
+```
+
+Both print the app's `ApplyResult` as JSON on stdout (`{"ok", "moved", "message"}`, plus `log` and
+`problems`) and a readable message on stderr. The exit code is 0 when `ok` is true, 1 otherwise.
+
+How it keeps the folder safe:
+
+1. **Check everything first.** Every move must start at a real file inside the folder and end at a path
+   inside the folder that does not exist yet. No `..`, no absolute paths, no writing into `.organizer/`, no
+   file moved twice, no two files to one target (compared without regard to case). One bad move rejects
+   the whole plan, and nothing changes.
+2. **Undo log before the first move.** `<folder>/.organizer/undo-<time>.json` records each move with the
+   file's SHA-256 and size, plus every folder the executor creates. The log is rewritten (atomically) after
+   each move, so it is accurate even if the program stops halfway.
+3. **Never overwrite.** If a target appears after the check, or a move fails (for example a file open in
+   another program), the executor stops and undoes the moves it already made in that run.
+4. **Undo restores the folder.** Files go back newest first. Each restored file's SHA-256 is compared with
+   the log, and folders the executor created are removed if they are empty again. Undo never overwrites a
+   file the user put back in the old spot; it reports that file and leaves it where it is. A file edited
+   after the move is still restored, with a note that its contents changed.
+
+`--dry-run` checks the plan and lists the moves without making them. The scanner never lists `.organizer/`.
+
 ## Output
 
 Schema-valid records (checked on every run; the CLI exits 2 on a schema error) plus an `_organizer` key the
@@ -132,11 +164,12 @@ temporary folder; no real user files are used or committed. They check that:
 - a scan leaves every file byte-for-byte unchanged (SHA-256 before and after)
 - reading stops early, prerequisites don't win, ties ask, collisions are numbered, existing files are never targeted
 - hybrid mode asks Claude only about unsure files, accepts grounded answers, drops invented ones and survives Claude failing (with a fake Claude, so tests never use the real one)
+- apply then undo leaves every file and folder exactly as before (SHA-256 of every file); rejected moves leave
+  their files untouched; each kind of bad move rejects the whole plan with nothing changed; a failure halfway
+  rolls back; undo reports edited files and never overwrites a new file
 
 ## Not yet
 
-- **Executor and undo**: applying the app's `approvedPlan`, an undo log with SHA-256 hashes, and an undo
-  that restores the folder and checks those hashes.
 - **Docker sandbox**: running the scan with the folder mounted read-only, with a test that a write fails.
 - **App wiring**: the app's `ORGANIZER_BACKEND=real` slot.
 - **Measurement**: the 5 examples and a 20-file sample labeled by our user (target: at least 80% right).
