@@ -25,14 +25,21 @@ npm run dev      # launch the Electron app (uses mock data by default)
 npm test         # unit tests
 ```
 
-`ORGANIZER_BACKEND` picks where scan results come from. None of them modify files yet: Approve only writes
-`approved-plan.json` to the app's data folder.
+`ORGANIZER_BACKEND` picks where scan results come from. Only `real` moves files; every backend also writes the
+approved plan to `approved-plan.json` in the app's data folder.
 
-| Value | Scan returns |
-| --- | --- |
-| `mock` (default) | The synthetic records in `shared/examples/sample-records.json`. |
-| `extractor` | Real deadlines from `extractor/` only (no renames or moves). |
-| `real` | `organizer/` (renames and moves) and `extractor/` (deadlines) run side by side, combined by record id. If one of them fails, the other's results are shown with a warning. Apply goes through the executor once it exists. |
+| Value | Scan returns | Approve |
+| --- | --- | --- |
+| `mock` (default) | The synthetic records in `shared/examples/sample-records.json`. | Writes the plan only. |
+| `extractor` | Real deadlines from `extractor/` only (no renames or moves). | Writes the plan only. |
+| `real` | `organizer/` (renames and moves) and `extractor/` (deadlines) run side by side, combined by record id. If one of them fails, the other's results are shown with a warning. | Moves the approved files with the organizer's executor. |
+
+**Approve and Undo (`real`)**: the app runs `python -m organizer apply <plan>` on the folder it just scanned.
+The executor checks every move first and moves nothing if any one is unsafe (outside the folder, missing source,
+target already there), writes an undo log to `<folder>/.organizer/` before the first move, never overwrites, and
+rolls back if a move fails halfway. "Undo last apply" runs `python -m organizer undo <folder>`, which moves the files
+back and checks each one's hash. After an apply, Approve stays off until you undo or scan again, since the
+proposals no longer match the folder.
 
 Set up the venv of each part you use once (see [`extractor/README.md`](extractor/README.md) and
 [`organizer/README.md`](organizer/README.md)), then:

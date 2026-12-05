@@ -69,6 +69,42 @@ export async function runPythonJson(tool: PythonTool, args: string[], timeoutMs:
   }
 }
 
+/**
+ * Run `python -m <module> <args...>` for a command that prints its result as one JSON object on the last line of
+ * stdout (the organizer's `apply` and `undo`). Such commands exit 1 when they fail but still print the result, so
+ * the JSON is returned whatever the exit code; it throws only when there is no JSON (crash, timeout, no Python).
+ */
+export async function runPythonStdoutJson(tool: PythonTool, args: string[], timeoutMs: number): Promise<unknown> {
+  const python = tool.python ?? findPython(tool.dir, tool.pythonEnv)
+  if (!existsSync(join(tool.dir, tool.module, '__main__.py'))) {
+    throw new Error(`${tool.name} not found in ${tool.dir}. Set ${tool.dirEnv}.`)
+  }
+  return new Promise((resolve, reject) => {
+    execFile(
+      python,
+      ['-m', tool.module, ...args],
+      {
+        cwd: tool.dir,
+        timeout: timeoutMs,
+        maxBuffer: 16 * 1024 * 1024,
+        windowsHide: true,
+        env: { ...process.env, PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8' }
+      },
+      (err, stdout, stderr) => {
+        const code = (err as NodeJS.ErrnoException | null)?.code
+        if (code === 'ENOENT') return reject(new Error(`Python not found (${python}). Set ${tool.pythonEnv}.`))
+        if (err?.killed) return reject(new Error(`${tool.name} timed out.`))
+        const last = stdout.trim().split(/\r?\n/).pop() ?? ''
+        try {
+          return resolve(JSON.parse(last))
+        } catch {
+          reject(new Error(`${tool.name} failed: ${lastLines(stderr) || err?.message || 'no result printed'}`))
+        }
+      }
+    )
+  })
+}
+
 function lastLines(s: string, n = 3): string {
   return s.trim().split(/\r?\n/).slice(-n).join(' | ')
 }

@@ -13,6 +13,8 @@ export default function App() {
   const [busy, setBusy] = useState(false)
   const [status, setStatus] = useState<string>('Pick your semester folder to begin.')
   const [tab, setTab] = useState<Tab>('preview')
+  /** Files were moved since this scan, so its proposals are out of date until an undo or a new scan. */
+  const [applied, setApplied] = useState(false)
 
   const records = scan?.records ?? []
   const plannedItems = useMemo(() => flattenItems(records, checked), [records, checked])
@@ -44,6 +46,7 @@ export default function App() {
     const res = await run('Scanning…', () => window.api.scan(folder))
     if (res) {
       setScan(res)
+      setApplied(false)
       setChecked(defaultChecked(res.records))
       const from = res.source ? ` (${res.source})` : ''
       setStatus(`Found ${res.records.length} files${from}. Review the proposed changes below.`)
@@ -63,12 +66,21 @@ export default function App() {
     if (!scan) return
     const plan = buildApprovedPlan(scan.root, records, checked)
     const res = await run('Applying approved changes…', () => window.api.apply(plan))
-    if (res) setStatus(res.message)
+    if (!res) return
+    if (res.ok && res.moved > 0) {
+      setApplied(true)
+      setStatus(`${res.message} Scan again to see the new layout.`)
+    } else {
+      setStatus(res.ok ? res.message : `Not applied. ${res.message}`)
+    }
   }
 
   async function undo() {
     const res = await run('Undoing…', () => window.api.undo())
-    if (res) setStatus(res.message)
+    if (!res) return
+    // Back where this scan found them, so its proposals apply again.
+    if (res.ok && res.moved > 0) setApplied(false)
+    setStatus(res.ok ? res.message : `Undo had problems. ${res.message}`)
   }
 
   async function openFile(path: string) {
@@ -126,6 +138,7 @@ export default function App() {
               onToggle={toggle}
               onApprove={approve}
               onUndo={undo}
+              applied={applied}
               onOpenFile={openFile}
               busy={busy}
             />
