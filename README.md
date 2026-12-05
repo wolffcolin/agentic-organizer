@@ -10,7 +10,7 @@ you approve, and the approved deadlines become a weekly plan and a calendar file
 | Extractor (deadlines, conflicts, local/Claude routing) | Colin Wolff | `extractor/` |
 | Planner and interface (Electron app, weekly view, .ics) | Gunnar Bozentko | `app/` |
 
-The JSON handoff shared by all three parts is drafted in [`shared/handoff.schema.json`](shared/handoff.schema.json),
+The JSON handoff shared by all three parts is defined in [`shared/handoff.schema.json`](shared/handoff.schema.json),
 with synthetic examples in [`shared/examples/sample-records.json`](shared/examples/sample-records.json).
 **Do not commit real user files.**
 

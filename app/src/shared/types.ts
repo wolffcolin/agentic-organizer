@@ -13,6 +13,8 @@ export interface Item {
   /** Every file this item was found in, relative to the scanned root. */
   sources: string[]
   note?: string
+  /** What produced the item: rule-based parser, local model, Claude, or a Canvas calendar feed. */
+  origin?: 'rules' | 'local' | 'claude' | 'ical'
 }
 
 export interface FileRecord {
