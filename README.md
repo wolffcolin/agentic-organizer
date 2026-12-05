@@ -12,7 +12,7 @@ calendar file.
 | Planner and interface (Electron app, weekly view, .ics) | Gunnar Bozentko | `app/` |
 | Shared model client (local model and `claude -p`) | | `shared/orgllm/` |
 
-The JSON handoff shared by all three parts is drafted in [`shared/handoff.schema.json`](shared/handoff.schema.json),
+The JSON handoff shared by all three parts is defined in [`shared/handoff.schema.json`](shared/handoff.schema.json),
 with synthetic examples in [`shared/examples/sample-records.json`](shared/examples/sample-records.json).
 **Do not commit real user files**: the repo is public. Real files for testing go in `<part>/private/`, which is
 gitignored.
