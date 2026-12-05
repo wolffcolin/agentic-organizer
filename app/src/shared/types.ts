@@ -49,6 +49,12 @@ export interface OrganizerReport {
   warnings: string[]
   /** Hybrid mode: how many files had their title and up to 2,500 characters of page one sent to `claude -p`. */
   claude_calls: number
+  /** The files behind claude_calls. Empty from organizers that only report the count. Deduplicated. */
+  claude_files: string[]
+  /** Files read by the local model. Their text stayed on this computer. Deduplicated. */
+  local_files: string[]
+  /** Mode auto: files sent on to Claude because the local answer was unusable, and why. */
+  escalated: { file: string; reason: string }[]
 }
 
 export interface ExtractorReport {

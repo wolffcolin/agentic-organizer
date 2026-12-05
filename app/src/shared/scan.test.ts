@@ -45,7 +45,35 @@ describe('parseScanOutput', () => {
     expect(res.report?.claude_calls).toEqual(['a.pdf', 'b.txt'])
     expect(res.report?.local_calls).toEqual(['b.txt', 'c.txt'])
     expect(res.report?.escalated).toEqual([{ file: 'b.txt', reason: 'local model failed (timeout)' }])
-    expect(res.organizerReport).toEqual({ mode: 'hybrid', warnings: [], claude_calls: 2 })
+    expect(res.organizerReport).toEqual({
+      mode: 'hybrid', warnings: [], claude_calls: 2, claude_files: [], local_files: [], escalated: []
+    })
+  })
+
+  it("reads the organizer's file lists, deduplicated", () => {
+    const res = parseScanOutput(
+      {
+        records: [],
+        _organizer: {
+          mode: 'auto',
+          claude_calls: 2,
+          claude_files: ['x.pdf', 'x.pdf', 'y.docx'],
+          local_files: ['y.docx', 'z.txt'],
+          escalated: [{ file: 'y.docx', reason: 'local answer unusable' }, 7],
+          warnings: []
+        }
+      },
+      '/x',
+      's'
+    )
+    expect(res.organizerReport).toEqual({
+      mode: 'auto',
+      warnings: [],
+      claude_calls: 2,
+      claude_files: ['x.pdf', 'y.docx'],
+      local_files: ['y.docx', 'z.txt'],
+      escalated: [{ file: 'y.docx', reason: 'local answer unusable' }]
+    })
   })
 
   it('rejects output without records', () => {

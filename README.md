@@ -55,7 +55,8 @@ the extractor's class is shown so the deadlines keep their course; the file stil
 
 **What left this computer**: after every real scan the preview says either "Nothing left this computer" or lists the
 files sent to Claude (from the extractor's `_extractor.claude_calls` / `escalated`, with the reason when `auto`
-escalated a file) and how many unsure files the organizer's hybrid mode sent.
+escalated a file) and the unsure files the organizer sent (`_organizer.claude_files` / `escalated`; just the count
+from organizers that don't list them).
 
 **Local model**: with `EXTRACTOR_MODE` = `local`, `hybrid-local` or `auto`, the app runs `python -m orgllm up` when it
 opens and again before each scan (starts Ollama and loads `qwen3.5:4b`, see

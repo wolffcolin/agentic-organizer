@@ -1,5 +1,5 @@
 import { flattenItems, LOW_CONFIDENCE, proposedPath } from '../../../shared/plan'
-import { privacySummary } from '../../../shared/privacy'
+import { privacySummary, type SentFile } from '../../../shared/privacy'
 import type { FileRecord, ScanResult } from '../../../shared/types'
 
 interface Props {
@@ -130,6 +130,19 @@ export default function PreviewScreen({ records, scan, checked, onToggle, onAppr
   )
 }
 
+function SentList({ files }: { files: SentFile[] }) {
+  return (
+    <ul>
+      {files.map((s) => (
+        <li key={s.file}>
+          {s.file}
+          {s.reason && <span className="muted"> (local model's answer not trusted: {s.reason})</span>}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
 /** Which files left this computer during the scan (sent to Claude), from the tools' reports. Hidden for mock data. */
 function Privacy({ scan }: { scan: ScanResult }) {
   const p = privacySummary(scan)
@@ -151,19 +164,21 @@ function Privacy({ scan }: { scan: ScanResult }) {
     <section className="privacy privacy-sent">
       <h2>Sent to Claude</h2>
       {p.sentToClaude.length > 0 && (
-        <ul>
-          {p.sentToClaude.map((s) => (
-            <li key={s.file}>
-              {s.file}
-              {s.reason && <span className="muted"> (local model's answer not trusted: {s.reason})</span>}
-            </li>
-          ))}
-        </ul>
+        <>
+          <p>The extractor sent the text of these files to Claude:</p>
+          <SentList files={p.sentToClaude} />
+        </>
       )}
-      {p.organizerClaudeFiles > 0 && (
+      {p.organizerSentToClaude.length > 0 && (
+        <>
+          <p>The organizer sent the title and start of page one of these unsure files to Claude:</p>
+          <SentList files={p.organizerSentToClaude} />
+        </>
+      )}
+      {p.organizerUnnamed > 0 && (
         <p>
-          The organizer sent the title and start of page one of {p.organizerClaudeFiles} unsure file
-          {p.organizerClaudeFiles === 1 ? '' : 's'} to Claude.
+          The organizer sent the title and start of page one of {p.organizerUnnamed} unsure file
+          {p.organizerUnnamed === 1 ? '' : 's'} to Claude.
         </p>
       )}
       {local && <p className="muted">{local.trim()}</p>}

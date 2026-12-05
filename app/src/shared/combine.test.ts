@@ -14,7 +14,7 @@ function rec(id: string, path: string, over: Partial<FileRecord> = {}): FileReco
 
 const organizer: ScanResult = {
   root: 'relative', scanned_at: '2026-12-01T10:00:00+00:00', source: 'organizer, rules mode',
-  organizerReport: { mode: 'rules', warnings: ['renamed collision'], claude_calls: 0 },
+  organizerReport: { mode: 'rules', warnings: ['renamed collision'], claude_calls: 0, claude_files: [], local_files: [], escalated: [] },
   records: [
     rec('fA', 'Lecture7.pdf', { class: 'CSCI575', proposed_name: 'CSCI575_Lec07.pdf', proposed_folder: 'CSCI575/LectureNotes', confidence: 0.96, summary: 'org A' }),
     rec('fB', 'DSCI475/syllabus.txt', { class: 'DSCI475', proposed_name: 'DSCI475_Syllabus.txt', proposed_folder: 'DSCI475', confidence: 0.9, summary: 'org B' }),

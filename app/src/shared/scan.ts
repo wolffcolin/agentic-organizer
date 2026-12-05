@@ -39,15 +39,21 @@ function parseOrganizerReport(r: unknown): OrganizerReport | undefined {
   return {
     mode: typeof r.mode === 'string' ? r.mode : undefined,
     warnings: strings(r.warnings),
-    claude_calls: typeof r.claude_calls === 'number' ? r.claude_calls : 0
+    // Unlike the extractor, the organizer reports a count here and the file names in claude_files.
+    claude_calls: typeof r.claude_calls === 'number' ? r.claude_calls : 0,
+    claude_files: unique(r.claude_files),
+    local_files: unique(r.local_files),
+    escalated: escalations(r.escalated)
   }
+}
+
+function escalations(v: unknown): { file: string; reason: string }[] {
+  return Array.isArray(v) ? v.filter(isObj).map((e) => ({ file: String(e.file ?? ''), reason: String(e.reason ?? '') })) : []
 }
 
 function parseReport(r: unknown): ExtractorReport | undefined {
   if (!isObj(r)) return undefined
-  const escalated = Array.isArray(r.escalated)
-    ? r.escalated.filter(isObj).map((e) => ({ file: String(e.file ?? ''), reason: String(e.reason ?? '') }))
-    : []
+  const escalated = escalations(r.escalated)
   return {
     mode: typeof r.mode === 'string' ? r.mode : undefined,
     warnings: strings(r.warnings),
