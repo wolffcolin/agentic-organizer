@@ -31,21 +31,33 @@ npm test         # unit tests
 | Value | Scan returns |
 | --- | --- |
 | `mock` (default) | The synthetic records in `shared/examples/sample-records.json`. |
-| `extractor` | Real deadlines from `extractor/` (no renames or moves until the organizer exists). |
-| `real` | Organizer + executor. Not wired yet. |
+| `extractor` | Real deadlines from `extractor/` only (no renames or moves). |
+| `real` | `organizer/` (renames and moves) and `extractor/` (deadlines) run side by side, combined by record id. If one of them fails, the other's results are shown with a warning. Apply goes through the executor once it exists. |
 
-To use the extractor, set up its venv once (see [`extractor/README.md`](extractor/README.md)), then:
+Set up the venv of each part you use once (see [`extractor/README.md`](extractor/README.md) and
+[`organizer/README.md`](organizer/README.md)), then:
 
 ```powershell
 # PowerShell
-$env:ORGANIZER_BACKEND = "extractor"; npm run dev
+$env:ORGANIZER_BACKEND = "real"; npm run dev
 ```
 ```bash
 # bash
-ORGANIZER_BACKEND=extractor npm run dev
+ORGANIZER_BACKEND=real npm run dev
 ```
 
-Optional: `EXTRACTOR_MODE` = `rules` (default, offline, nothing leaves the machine) | `hybrid` | `claude`
-(both send some file text to `claude -p`); `EXTRACTOR_PYTHON` and `EXTRACTOR_DIR` override where Python and the
-extractor live (defaults: `extractor/.venv`, then `python` on PATH; `../extractor`). Try it on
-`extractor/tests/fixtures/semester`.
+Try it on `extractor/tests/fixtures/semester`.
+
+**Combining** (`app/src/shared/combine.ts`): file fields (`class`, `proposed_name`, `proposed_folder`,
+`confidence`, `needs_user`, `question`, `summary`) come from the organizer, `items` from the extractor, and a record
+only one tool produced is kept (Canvas feed records, images). If the organizer found no class but the extractor did,
+the extractor's class is shown so the deadlines keep their course; the file still asks the user and is not moved.
+
+Optional settings (defaults in brackets):
+
+| Variable | Meaning |
+| --- | --- |
+| `EXTRACTOR_MODE` | [`rules`] offline, nothing leaves the machine. `hybrid`, `claude` send some file text to `claude -p`. |
+| `ORGANIZER_MODE` | [`rules`] offline. `hybrid` sends up to 2,500 characters of page one of unsure files to `claude -p`. |
+| `EXTRACTOR_DIR`, `ORGANIZER_DIR` | Where each part lives [`../extractor`, `../organizer`]. |
+| `EXTRACTOR_PYTHON`, `ORGANIZER_PYTHON` | Python to run it with [that part's `.venv`, then `python` on PATH]. |

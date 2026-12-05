@@ -1,7 +1,7 @@
-import type { ExtractorReport, FileRecord, ScanResult } from './types'
+import type { ExtractorReport, FileRecord, OrganizerReport, ScanResult } from './types'
 
 /**
- * Turn the JSON an external tool wrote (extractor, later the organizer) into a ScanResult.
+ * Turn the JSON an external tool wrote (extractor or organizer) into a ScanResult.
  * Checks only what the UI relies on, so a malformed file fails here with a clear message
  * instead of crashing a React component later.
  */
@@ -26,13 +26,20 @@ export function parseScanOutput(raw: unknown, folder: string, source: string): S
     scanned_at: typeof raw.scanned_at === 'string' ? raw.scanned_at : undefined,
     records,
     source,
-    report: parseReport(raw._extractor)
+    report: parseReport(raw._extractor),
+    organizerReport: parseOrganizerReport(raw._organizer)
   }
+}
+
+const strings = (v: unknown) => (Array.isArray(v) ? v.map(String) : [])
+
+function parseOrganizerReport(r: unknown): OrganizerReport | undefined {
+  if (!isObj(r)) return undefined
+  return { mode: typeof r.mode === 'string' ? r.mode : undefined, warnings: strings(r.warnings) }
 }
 
 function parseReport(r: unknown): ExtractorReport | undefined {
   if (!isObj(r)) return undefined
-  const strings = (v: unknown) => (Array.isArray(v) ? v.map(String) : [])
   return {
     mode: typeof r.mode === 'string' ? r.mode : undefined,
     warnings: strings(r.warnings),
