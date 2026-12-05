@@ -1,4 +1,5 @@
 import { flattenItems, LOW_CONFIDENCE, proposedPath } from '../../../shared/plan'
+import { privacySummary, type SentFile } from '../../../shared/privacy'
 import type { FileRecord, ScanResult } from '../../../shared/types'
 
 interface Props {
@@ -20,6 +21,7 @@ export default function PreviewScreen({ records, scan, checked, onToggle, onAppr
 
   return (
     <main className="preview">
+      <Privacy scan={scan} />
       <Attention scan={scan} />
 
       <section>
@@ -125,6 +127,62 @@ export default function PreviewScreen({ records, scan, checked, onToggle, onAppr
         </button>
       </footer>
     </main>
+  )
+}
+
+function SentList({ files }: { files: SentFile[] }) {
+  return (
+    <ul>
+      {files.map((s) => (
+        <li key={s.file}>
+          {s.file}
+          {s.reason && <span className="muted"> (local model's answer not trusted: {s.reason})</span>}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+/** Which files left this computer during the scan (sent to Claude), from the tools' reports. Hidden for mock data. */
+function Privacy({ scan }: { scan: ScanResult }) {
+  const p = privacySummary(scan)
+  if (!p) return null
+  const local =
+    p.readLocally.length > 0
+      ? ` The local model read ${p.readLocally.length} file${p.readLocally.length === 1 ? '' : 's'} on this computer.`
+      : ''
+
+  if (p.stayedLocal) {
+    return (
+      <section className="privacy privacy-local">
+        <strong>Nothing left this computer.</strong>
+        {local}
+      </section>
+    )
+  }
+  return (
+    <section className="privacy privacy-sent">
+      <h2>Sent to Claude</h2>
+      {p.sentToClaude.length > 0 && (
+        <>
+          <p>The extractor sent the text of these files to Claude:</p>
+          <SentList files={p.sentToClaude} />
+        </>
+      )}
+      {p.organizerSentToClaude.length > 0 && (
+        <>
+          <p>The organizer sent the title and start of page one of these unsure files to Claude:</p>
+          <SentList files={p.organizerSentToClaude} />
+        </>
+      )}
+      {p.organizerUnnamed > 0 && (
+        <p>
+          The organizer sent the title and start of page one of {p.organizerUnnamed} unsure file
+          {p.organizerUnnamed === 1 ? '' : 's'} to Claude.
+        </p>
+      )}
+      {local && <p className="muted">{local.trim()}</p>}
+    </section>
   )
 }
 

@@ -1,5 +1,7 @@
 import { parseScanOutput } from '../shared/scan'
 import type { ScanResult } from '../shared/types'
+import { join } from 'path'
+import { ensureLocalModel, LOCAL_MODEL_MODES, localModelWarning } from './localModel'
 import { findPython as findToolPython, runPythonJson } from './pythonTool'
 
 /** Must match MODES in extractor/extractor/router.py. */
@@ -27,9 +29,18 @@ export function findPython(extractorDir: string): string {
   return findToolPython(extractorDir, 'EXTRACTOR_PYTHON')
 }
 
+/** Start the local model if this mode uses it (shared/orgllm). Never throws; returns a warning or null. */
+export async function prepareLocalModel(opts: ExtractorOptions): Promise<string | null> {
+  const mode = opts.mode ?? 'rules'
+  if (!LOCAL_MODEL_MODES.includes(mode)) return null
+  const status = await ensureLocalModel(join(opts.extractorDir, '..'), opts.python ?? findPython(opts.extractorDir))
+  return localModelWarning(status, mode)
+}
+
 /** Run `python -m extractor extract <folder>` and return its records. Read-only: the extractor never writes into the folder. */
 export async function runExtractor(folder: string, opts: ExtractorOptions): Promise<ScanResult> {
   const mode = opts.mode ?? 'rules'
+  const modelWarning = await prepareLocalModel(opts)
   const raw = await runPythonJson(
     {
       name: 'Extractor',
@@ -42,5 +53,6 @@ export async function runExtractor(folder: string, opts: ExtractorOptions): Prom
     ['extract', folder, '--mode', mode],
     opts.timeoutMs ?? (mode === 'rules' ? 120_000 : 600_000)
   )
-  return parseScanOutput(raw, folder, `extractor, ${mode} mode${PRIVATE_EXTRACTOR_MODES.includes(mode) ? '' : ', may use Claude'}`)
+  const result = parseScanOutput(raw, folder, `extractor, ${mode} mode${PRIVATE_EXTRACTOR_MODES.includes(mode) ? '' : ', may use Claude'}`)
+  return modelWarning ? { ...result, warnings: [modelWarning] } : result
 }

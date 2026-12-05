@@ -53,6 +53,16 @@ Try it on `extractor/tests/fixtures/semester`.
 only one tool produced is kept (Canvas feed records, images). If the organizer found no class but the extractor did,
 the extractor's class is shown so the deadlines keep their course; the file still asks the user and is not moved.
 
+**What left this computer**: after every real scan the preview says either "Nothing left this computer" or lists the
+files sent to Claude (from the extractor's `_extractor.claude_calls` / `escalated`, with the reason when `auto`
+escalated a file) and the unsure files the organizer sent (`_organizer.claude_files` / `escalated`; just the count
+from organizers that don't list them).
+
+**Local model**: with `EXTRACTOR_MODE` = `local`, `hybrid-local` or `auto`, the app runs `python -m orgllm up` when it
+opens and again before each scan (starts Ollama and loads `qwen3.5:4b`, see
+[`shared/orgllm/README.md`](shared/orgllm/README.md)). If the model isn't ready the scan still runs and "Needs
+attention" says how to fix it; in `auto` the lines the model would have read go to Claude instead.
+
 Optional settings (defaults in brackets):
 
 | Variable | Meaning |

@@ -14,7 +14,7 @@ function rec(id: string, path: string, over: Partial<FileRecord> = {}): FileReco
 
 const organizer: ScanResult = {
   root: 'relative', scanned_at: '2026-12-01T10:00:00+00:00', source: 'organizer, rules mode',
-  organizerReport: { mode: 'rules', warnings: ['renamed collision'] },
+  organizerReport: { mode: 'rules', warnings: ['renamed collision'], claude_calls: 0, claude_files: [], local_files: [], escalated: [] },
   records: [
     rec('fA', 'Lecture7.pdf', { class: 'CSCI575', proposed_name: 'CSCI575_Lec07.pdf', proposed_folder: 'CSCI575/LectureNotes', confidence: 0.96, summary: 'org A' }),
     rec('fB', 'DSCI475/syllabus.txt', { class: 'DSCI475', proposed_name: 'DSCI475_Syllabus.txt', proposed_folder: 'DSCI475', confidence: 0.9, summary: 'org B' }),
@@ -25,7 +25,10 @@ const organizer: ScanResult = {
 
 const extractor: ScanResult = {
   root: 'relative', scanned_at: '2026-12-01T10:00:05+00:00', source: 'extractor, rules mode',
-  report: { mode: 'rules', warnings: [], unscheduled: ['notes.txt: read ch. 3'], dropped_ungrounded: [] },
+  report: {
+    mode: 'rules', warnings: [], unscheduled: ['notes.txt: read ch. 3'], dropped_ungrounded: [],
+    claude_calls: [], local_calls: [], escalated: []
+  },
   records: [
     rec('fB', 'DSCI475/syllabus.txt', { class: 'DSCI475', confidence: 0.9, summary: 'ext B', items: [hw4] }),
     rec('fD', 'notes.txt', { class: 'CSCI498', confidence: 0.65, summary: 'ext D' }),
@@ -80,6 +83,11 @@ describe('combineScans', () => {
     const onlyOrg = combineScans('/x', organizer, null, ['Extractor failed: boom'])
     expect(flattenItems(onlyOrg.records)).toEqual([])
     expect(onlyOrg.records).toHaveLength(4)
+  })
+
+  it("keeps each tool's own scan warnings (e.g. local model not ready)", () => {
+    const e = { ...extractor, warnings: ['Ollama is not installed'] }
+    expect(combineScans('/x', organizer, e, ['Organizer slow']).warnings).toEqual(['Organizer slow', 'Ollama is not installed'])
   })
 
   it('throws when both sides are missing', () => {
