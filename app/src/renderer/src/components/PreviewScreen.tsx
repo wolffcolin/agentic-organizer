@@ -12,9 +12,21 @@ interface Props {
   onUndo: () => void
   onOpenFile: (path: string) => void
   busy: boolean
+  /** Files were moved since this scan; Approve waits for an undo or a new scan. */
+  applied: boolean
 }
 
-export default function PreviewScreen({ records, scan, checked, onToggle, onApprove, onUndo, onOpenFile, busy }: Props) {
+export default function PreviewScreen({
+  records,
+  scan,
+  checked,
+  onToggle,
+  onApprove,
+  onUndo,
+  onOpenFile,
+  busy,
+  applied
+}: Props) {
   const items = flattenItems(records)
   const moves = records.filter((r) => proposedPath(r) || r.needs_user)
   const approvedMoves = moves.filter((r) => proposedPath(r) && checked.has(r.id)).length
@@ -119,12 +131,13 @@ export default function PreviewScreen({ records, scan, checked, onToggle, onAppr
       </section>
 
       <footer className="actions">
-        <button className="primary" onClick={onApprove} disabled={busy}>
+        <button className="primary" onClick={onApprove} disabled={busy || applied}>
           Approve {approvedMoves} change{approvedMoves === 1 ? '' : 's'}
         </button>
         <button onClick={onUndo} disabled={busy}>
           Undo last apply
         </button>
+        {applied && <span className="muted">Changes applied. Undo, or scan again to see the new layout.</span>}
       </footer>
     </main>
   )

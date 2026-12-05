@@ -2,7 +2,7 @@ import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { writeFile } from 'fs/promises'
 import { join } from 'path'
 import { toIcs } from '../shared/ics'
-import type { ApprovedPlan, PlannedItem } from '../shared/types'
+import type { ApplyResult, ApprovedPlan, PlannedItem } from '../shared/types'
 import { createBackend } from './backend'
 import { openWithTimeout, resolveSourcePath } from './openFile'
 
@@ -45,8 +45,17 @@ function registerIpc(): void {
     return result
   })
 
-  ipcMain.handle('apply', (_e, plan: ApprovedPlan) => backend.apply(plan))
-  ipcMain.handle('undo', () => backend.undo())
+  // The executor moves files under plan.root, so only accept the folder this window actually scanned.
+  ipcMain.handle('apply', (_e, plan: ApprovedPlan): Promise<ApplyResult> | ApplyResult => {
+    if (!scannedRoot || plan?.root !== scannedRoot) {
+      return { ok: false, moved: 0, message: 'Nothing was changed: the plan is not for the scanned folder. Scan again.' }
+    }
+    return backend.apply(plan)
+  })
+  ipcMain.handle('undo', (): Promise<ApplyResult> | ApplyResult => {
+    if (!scannedRoot) return { ok: false, moved: 0, message: 'No folder scanned yet, so there is nothing to undo.' }
+    return backend.undo(scannedRoot)
+  })
 
   ipcMain.handle('open-file', async (_e, relPath: string) => {
     if (!scannedRoot) return 'No folder scanned yet.'

@@ -5,13 +5,14 @@ import sample from '../../../shared/examples/sample-records.json'
 import { combineScans } from '../shared/combine'
 import type { ApplyResult, ApprovedPlan, ScanResult } from '../shared/types'
 import { EXTRACTOR_MODES, prepareLocalModel, runExtractor, type ExtractorOptions } from './extractor'
-import { ORGANIZER_MODES, runOrganizer, type OrganizerOptions } from './organizer'
+import { applyPlan, ORGANIZER_MODES, runOrganizer, undoLast, type OrganizerOptions } from './organizer'
 
 /** Everything the UI needs from the Organizer/Extractor/Executor. Picked by ORGANIZER_BACKEND (see createBackend). */
 export interface Backend {
   scan(folder: string): Promise<ScanResult>
   apply(plan: ApprovedPlan): Promise<ApplyResult>
-  undo(): Promise<ApplyResult>
+  /** Undo the newest apply in `folder`. */
+  undo(folder: string): Promise<ApplyResult>
   /** Called once when the app opens, so the first scan is fast (e.g. start the local model). Never throws. */
   warmUp?(): Promise<void>
 }
@@ -25,12 +26,9 @@ export class MockBackend implements Backend {
     return { ...(sample as ScanResult), root: folder, source: 'sample data' }
   }
 
-  /** No executor yet: record the approved plan so it can be inspected, but move nothing. */
+  /** Record the approved plan so it can be inspected, but move nothing. */
   async apply(plan: ApprovedPlan): Promise<ApplyResult> {
-    const dir = app.getPath('userData')
-    await mkdir(dir, { recursive: true })
-    const out = join(dir, 'approved-plan.json')
-    await writeFile(out, JSON.stringify(plan, null, 2), 'utf8')
+    const out = await savePlan(plan)
     return {
       ok: true,
       moved: 0,
@@ -38,9 +36,18 @@ export class MockBackend implements Backend {
     }
   }
 
-  async undo(): Promise<ApplyResult> {
+  async undo(_folder: string): Promise<ApplyResult> {
     return { ok: true, moved: 0, message: `${this.label}: nothing to undo.` }
   }
+}
+
+/** Keep the latest approved plan in the app's data folder, for inspection and debugging. */
+async function savePlan(plan: ApprovedPlan): Promise<string> {
+  const dir = app.getPath('userData')
+  await mkdir(dir, { recursive: true })
+  const out = join(dir, 'approved-plan.json')
+  await writeFile(out, JSON.stringify(plan, null, 2), 'utf8')
+  return out
 }
 
 /**
@@ -66,18 +73,24 @@ export class ExtractorBackend extends MockBackend {
 /**
  * Amari's organizer (renames/moves) and Colin's extractor (deadlines), run side by side on the same folder
  * and combined by record id. If one of them fails, the other's records are still shown with a warning.
- *
- * TODO: apply/undo through Amari's executor once it exists (`executor apply <approved-plan.json>`,
- * `executor undo`). Until then Apply only records the plan, like the mock.
+ * Apply and undo go through the organizer's executor, the only part that moves files.
  */
-export class RealBackend extends MockBackend {
-  protected label = 'Organizer + extractor (no executor yet)'
-
+export class RealBackend implements Backend {
   constructor(
     private org: OrganizerOptions,
     private ext: ExtractorOptions
-  ) {
-    super()
+  ) {}
+
+  async apply(plan: ApprovedPlan): Promise<ApplyResult> {
+    await savePlan(plan)
+    if (plan.approved_moves.length === 0) {
+      return { ok: true, moved: 0, message: `No file changes approved; ${plan.approved_item_ids.length} item(s) kept in the plan.` }
+    }
+    return applyPlan(plan, this.org)
+  }
+
+  async undo(folder: string): Promise<ApplyResult> {
+    return undoLast(folder, this.org)
   }
 
   async scan(folder: string): Promise<ScanResult> {
