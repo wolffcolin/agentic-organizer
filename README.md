@@ -95,7 +95,8 @@ files sent to Claude (from the extractor's `_extractor.claude_calls` / `escalate
 escalated a file) and the unsure files the organizer sent (`_organizer.claude_files` / `escalated`; just the count
 from organizers that don't list them).
 
-**Local model**: with `EXTRACTOR_MODE` = `local`, `hybrid-local` or `auto`, the app runs `python -m orgllm up` when it
+**Local model**: with `EXTRACTOR_MODE` = `local`, `hybrid-local` or `auto` (or `ORGANIZER_MODE` = `hybrid-local` or
+`auto`), the app runs `python -m orgllm up` when it
 opens and again before each scan (starts Ollama and loads `qwen3.5:4b`, see
 [`shared/orgllm/README.md`](shared/orgllm/README.md)). If the model isn't ready the scan still runs and "Needs
 attention" says how to fix it; in `auto` the lines the model would have read go to Claude instead.
@@ -108,7 +109,7 @@ off the computer; `hybrid`, `claude` and `auto` can send it to `claude -p`.
 | --- | --- |
 | `ORGANIZER_BACKEND` | [`mock`] `mock`, `extractor` or `real` (see above). |
 | `EXTRACTOR_MODE` | [`rules`] offline. `hybrid-local` (recommended with a model) and `local` use the local model via `shared/orgllm`; nothing leaves the machine in these three. `hybrid`, `claude` and `auto` can send file text, and calendar-grid PDFs as files, to `claude -p` (`auto` only when the local model's answer can't be trusted). |
-| `ORGANIZER_MODE` | [`rules`] offline. `hybrid` sends up to 2,500 characters of page one of unsure files to `claude -p`. (The organizer CLI also has `hybrid-local` and `auto`; the app doesn't offer them yet.) |
+| `ORGANIZER_MODE` | [`rules`] offline. Files the rules are unsure about get a model's second opinion: `hybrid-local` (recommended with a model) uses the local model, so nothing leaves the machine; `hybrid` sends up to 2,500 characters of page one to `claude -p`; `auto` tries the local model first and sends to `claude -p` only when its answer can't be used. |
 | `EXTRACTOR_DIR`, `ORGANIZER_DIR` | Where each part lives [`../extractor`, `../organizer`]. |
 | `EXTRACTOR_PYTHON`, `ORGANIZER_PYTHON` | Python to run it with [that part's `.venv`, then `python` on PATH]. |
 

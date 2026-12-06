@@ -5,7 +5,7 @@ import sample from '../../../shared/examples/sample-records.json'
 import { combineScans } from '../shared/combine'
 import type { ApplyResult, ApprovedPlan, ScanResult } from '../shared/types'
 import { EXTRACTOR_MODES, prepareLocalModel, runExtractor, type ExtractorOptions } from './extractor'
-import { applyPlan, ORGANIZER_MODES, runOrganizer, undoLast, type OrganizerOptions } from './organizer'
+import { applyPlan, ORGANIZER_MODES, prepareOrganizerLocalModel, runOrganizer, undoLast, type OrganizerOptions } from './organizer'
 
 /** Everything the UI needs from the Organizer/Extractor/Executor. Picked by ORGANIZER_BACKEND (see createBackend). */
 export interface Backend {
@@ -108,7 +108,8 @@ export class RealBackend implements Backend {
   }
 
   async warmUp(): Promise<void> {
-    await prepareLocalModel(this.ext)
+    // Both share one in-flight `orgllm up`, so this starts the model at most once.
+    await Promise.all([prepareLocalModel(this.ext), prepareOrganizerLocalModel(this.org)])
   }
 }
 
@@ -126,8 +127,8 @@ function pickMode<T extends string>(envVar: string, modes: readonly T[]): T {
 
 /**
  * ORGANIZER_BACKEND = mock (default) | extractor | real
- * Extractor: EXTRACTOR_DIR (default ../extractor), EXTRACTOR_PYTHON, EXTRACTOR_MODE (rules|hybrid|claude, default rules).
- * Organizer (real only): ORGANIZER_DIR (default ../organizer), ORGANIZER_PYTHON, ORGANIZER_MODE (rules|hybrid, default rules).
+ * Extractor: EXTRACTOR_DIR (default ../extractor), EXTRACTOR_PYTHON, EXTRACTOR_MODE (rules|local|hybrid-local|hybrid|claude|auto, default rules).
+ * Organizer (real only): ORGANIZER_DIR (default ../organizer), ORGANIZER_PYTHON, ORGANIZER_MODE (rules|hybrid-local|hybrid|auto, default rules).
  */
 export function createBackend(): Backend {
   const repo = resolve(app.getAppPath(), '..')

@@ -3,16 +3,25 @@ import { tmpdir } from 'os'
 import { join } from 'path'
 import { parseScanOutput } from '../shared/scan'
 import type { ApplyResult, ApprovedPlan, ScanResult } from '../shared/types'
+import { ensureLocalModel, LOCAL_MODEL_MODES } from './localModel'
 import { findPython as findToolPython, runPythonJson, runPythonStdoutJson, type PythonTool } from './pythonTool'
 
-export const ORGANIZER_MODES = ['rules', 'hybrid'] as const
+/** Same names as the organizer CLI's `scan --mode` choices (organizer/organizer/scan.py TIERS_FOR_MODE). */
+export const ORGANIZER_MODES = ['rules', 'hybrid-local', 'hybrid', 'auto'] as const
 export type OrganizerMode = (typeof ORGANIZER_MODES)[number]
+
+/** Modes in which no file text leaves the machine. */
+export const PRIVATE_ORGANIZER_MODES: readonly OrganizerMode[] = ['rules', 'hybrid-local']
 
 export interface OrganizerOptions {
   /** The repo's organizer/ directory (the one containing the `organizer` Python package). */
   organizerDir: string
   python?: string
-  /** rules: offline (default). hybrid: files the rules are unsure about also go to `claude -p`. */
+  /**
+   * Files the rules are unsure about (confidence below 0.80) get a model's second opinion:
+   * rules: none, offline (default). hybrid-local: the local model; nothing leaves the machine.
+   * hybrid: `claude -p`. auto: the local model first, `claude -p` only when its answer can't be used.
+   */
   mode?: OrganizerMode
   timeoutMs?: number
 }
@@ -32,11 +41,21 @@ function tool(opts: OrganizerOptions): PythonTool {
   }
 }
 
+/**
+ * Start the local model if this mode uses it (shared/orgllm). Never throws. No warning of our own: when the model
+ * isn't ready the organizer falls back to the rules' answers and says so in its report's warnings.
+ */
+export async function prepareOrganizerLocalModel(opts: OrganizerOptions): Promise<void> {
+  if (!LOCAL_MODEL_MODES.includes(opts.mode ?? 'rules')) return
+  await ensureLocalModel(join(opts.organizerDir, '..'), opts.python ?? findOrganizerPython(opts.organizerDir))
+}
+
 /** Run Amari's `python -m organizer scan <folder>` (a read-only dry run) and return its records. */
 export async function runOrganizer(folder: string, opts: OrganizerOptions): Promise<ScanResult> {
   const mode = opts.mode ?? 'rules'
+  await prepareOrganizerLocalModel(opts)
   const raw = await runPythonJson(tool(opts), ['scan', folder, '--mode', mode], opts.timeoutMs ?? (mode === 'rules' ? 120_000 : 600_000))
-  return parseScanOutput(raw, folder, `organizer, ${mode} mode`)
+  return parseScanOutput(raw, folder, `organizer, ${mode} mode${PRIVATE_ORGANIZER_MODES.includes(mode) ? '' : ', may use Claude'}`)
 }
 
 /**
