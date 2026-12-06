@@ -2,7 +2,7 @@ import { execFile } from 'child_process'
 import { join } from 'path'
 import type { LocalModelStatus } from '../shared/types'
 
-/** Extractor modes that use the local model (shared/orgllm). */
+/** Extractor and organizer modes that use the local model (shared/orgllm). */
 export const LOCAL_MODEL_MODES: readonly string[] = ['local', 'hybrid-local', 'auto']
 
 type Exec = typeof execFile
