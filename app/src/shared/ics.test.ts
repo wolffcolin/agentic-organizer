@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import sample from '../../../shared/examples/sample-records.json'
 import { flattenItems } from './plan'
-import { escapeText, toIcs } from './ics'
+import { escapeText, toIcs, type LocalToUtc } from './ics'
 import type { FileRecord } from './types'
 
 const items = flattenItems(sample.records as FileRecord[])
@@ -33,9 +33,33 @@ describe('toIcs', () => {
     expect(out).toContain('DTEND;VALUE=DATE:20261201')
   })
 
-  it('timed items get a DATE-TIME start', () => {
-    const out = toIcs([{ id: 'x', type: 'exam', text: 't', date: '2026-12-10', time: '13:30', sources: ['a'], class: null }], now)
-    expect(out).toContain('DTSTART:20261210T133000')
+  describe('timed items (Outlook imported floating time + DURATION as all-day)', () => {
+    const exam = { id: 'x', type: 'exam' as const, text: 'Final exam', date: '2026-12-10', time: '19:00', sources: ['a'], class: null }
+    // Denver: UTC-7 in December (MST), UTC-6 in October (MDT).
+    const denver: LocalToUtc = (date, time) => {
+      const offset = date >= '2026-11-01' || date < '2026-03-08' ? 7 : 6
+      return new Date(`${date}T${time}:00Z`.replace('Z', `-0${offset}:00`))
+    }
+
+    it('are written in UTC with an explicit one-hour DTEND, no floating time or DURATION', () => {
+      const out = toIcs([exam], now, denver)
+      expect(out).toContain('DTSTART:20261211T020000Z') // 7:00 pm MST
+      expect(out).toContain('DTEND:20261211T030000Z')
+      expect(out).not.toMatch(/DURATION|DTSTART:\d{8}T\d{6}\r\n/)
+      expect(out).not.toContain('VALUE=DATE')
+    })
+
+    it('follow daylight saving time', () => {
+      const out = toIcs([{ ...exam, date: '2026-10-14', time: '09:00' }], now, denver)
+      expect(out).toContain('DTSTART:20261014T150000Z') // 9:00 am MDT
+    })
+
+    it("default to this computer's time zone", () => {
+      const out = toIcs([exam], now)
+      const local = new Date(2026, 11, 10, 19, 0)
+      const stamp = local.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '')
+      expect(out).toContain(`DTSTART:${stamp}`)
+    })
   })
 
   it('folds long lines to 75 octets', () => {

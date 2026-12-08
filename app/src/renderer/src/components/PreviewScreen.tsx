@@ -1,25 +1,40 @@
 import { flattenItems, LOW_CONFIDENCE, proposedPath } from '../../../shared/plan'
-import type { ExtractorReport, FileRecord } from '../../../shared/types'
+import { privacySummary, type SentFile } from '../../../shared/privacy'
+import type { FileRecord, ScanResult } from '../../../shared/types'
 
 interface Props {
   records: FileRecord[]
-  report?: ExtractorReport
+  /** Used for the "Needs attention" panel (scan warnings and both tools' reports). */
+  scan: ScanResult
   checked: Set<string>
   onToggle: (id: string) => void
   onApprove: () => void
   onUndo: () => void
   onOpenFile: (path: string) => void
   busy: boolean
+  /** Files were moved since this scan; Approve waits for an undo or a new scan. */
+  applied: boolean
 }
 
-export default function PreviewScreen({ records, report, checked, onToggle, onApprove, onUndo, onOpenFile, busy }: Props) {
+export default function PreviewScreen({
+  records,
+  scan,
+  checked,
+  onToggle,
+  onApprove,
+  onUndo,
+  onOpenFile,
+  busy,
+  applied
+}: Props) {
   const items = flattenItems(records)
   const moves = records.filter((r) => proposedPath(r) || r.needs_user)
   const approvedMoves = moves.filter((r) => proposedPath(r) && checked.has(r.id)).length
 
   return (
     <main className="preview">
-      <Attention report={report} />
+      <Privacy scan={scan} />
+      <Attention scan={scan} />
 
       <section>
         <h2>File changes</h2>
@@ -116,24 +131,83 @@ export default function PreviewScreen({ records, report, checked, onToggle, onAp
       </section>
 
       <footer className="actions">
-        <button className="primary" onClick={onApprove} disabled={busy}>
+        <button className="primary" onClick={onApprove} disabled={busy || applied}>
           Approve {approvedMoves} change{approvedMoves === 1 ? '' : 's'}
         </button>
         <button onClick={onUndo} disabled={busy}>
           Undo last apply
         </button>
+        {applied && <span className="muted">Changes applied. Undo, or scan again to see the new layout.</span>}
       </footer>
     </main>
   )
 }
 
-/** What the extractor could not place, so the user can check it by hand. Hidden when empty. */
-function Attention({ report }: { report?: ExtractorReport }) {
-  if (!report) return null
+function SentList({ files }: { files: SentFile[] }) {
+  return (
+    <ul>
+      {files.map((s) => (
+        <li key={s.file}>
+          {s.file}
+          {s.reason && <span className="muted"> (local model's answer not trusted: {s.reason})</span>}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+/** Which files left this computer during the scan (sent to Claude), from the tools' reports. Hidden for mock data. */
+function Privacy({ scan }: { scan: ScanResult }) {
+  const p = privacySummary(scan)
+  if (!p) return null
+  const local =
+    p.readLocally.length > 0
+      ? ` The local model read ${p.readLocally.length} file${p.readLocally.length === 1 ? '' : 's'} on this computer.`
+      : ''
+
+  if (p.stayedLocal) {
+    return (
+      <section className="privacy privacy-local">
+        <strong>Nothing left this computer.</strong>
+        {local}
+      </section>
+    )
+  }
+  return (
+    <section className="privacy privacy-sent">
+      <h2>Sent to Claude</h2>
+      {p.sentToClaude.length > 0 && (
+        <>
+          <p>The extractor sent the text of these files to Claude:</p>
+          <SentList files={p.sentToClaude} />
+        </>
+      )}
+      {p.organizerSentToClaude.length > 0 && (
+        <>
+          <p>The organizer sent the title and start of page one of these unsure files to Claude:</p>
+          <SentList files={p.organizerSentToClaude} />
+        </>
+      )}
+      {p.organizerUnnamed > 0 && (
+        <p>
+          The organizer sent the title and start of page one of {p.organizerUnnamed} unsure file
+          {p.organizerUnnamed === 1 ? '' : 's'} to Claude.
+        </p>
+      )}
+      {local && <p className="muted">{local.trim()}</p>}
+    </section>
+  )
+}
+
+/** What the tools could not do or place, so the user can check it by hand. Hidden when empty. */
+function Attention({ scan }: { scan: ScanResult }) {
+  const { report, organizerReport } = scan
   const groups: [string, string[]][] = [
-    ['Warnings', report.warnings],
-    ['To-dos with no date (no exam to anchor them to)', report.unscheduled],
-    ['Dropped: date not found in the source file', report.dropped_ungrounded]
+    ['Scan problems', scan.warnings ?? []],
+    ['Organizer warnings', organizerReport?.warnings ?? []],
+    ['Extractor warnings', report?.warnings ?? []],
+    ['To-dos with no date (no exam to anchor them to)', report?.unscheduled ?? []],
+    ['Dropped: date not found in the source file', report?.dropped_ungrounded ?? []]
   ]
   const shown = groups.filter(([, list]) => list.length > 0)
   if (shown.length === 0) return null

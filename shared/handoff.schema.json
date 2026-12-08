@@ -1,70 +1,111 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "student-folder-organizer/handoff.schema.json",
-  "title": "Scan output: one record per file (DRAFT, to be agreed by Organizer, Extractor and Planner)",
-  "description": "Produced by the agent inside the sandbox and consumed by the Electron app. Paths are relative to the scanned root and use forward slashes.",
+  "title": "Scan output: one record per file",
+  "description": "Written by the organizer (file fields) and by the extractor (items), each to its own file. The app combines the two by record id: class, proposed_name, proposed_folder, confidence, needs_user, question and summary come from the organizer, items from the extractor, and a record found by only one tool is kept as is. Paths are relative to the scanned root and use forward slashes. Unknown keys are allowed so a tool can add fields before the others read them; add them here once they are used across parts.",
   "type": "object",
   "required": ["root", "records"],
   "properties": {
-    "root": { "type": "string", "description": "Absolute path of the scanned folder (as seen by the host)." },
+    "root": { "type": "string", "description": "Absolute path of the scanned folder (as seen by the host). The app replaces it with the folder the user picked." },
     "scanned_at": { "type": "string", "format": "date-time" },
-    "records": { "type": "array", "items": { "$ref": "#/$defs/fileRecord" } }
+    "records": { "type": "array", "items": { "$ref": "#/$defs/fileRecord" } },
+    "_organizer": { "$ref": "#/$defs/organizerReport" },
+    "_extractor": { "$ref": "#/$defs/extractorReport" }
   },
   "$defs": {
     "fileRecord": {
       "type": "object",
       "required": ["id", "path", "class", "proposed_name", "proposed_folder", "confidence", "needs_user", "items"],
       "properties": {
-        "id": { "type": "string", "description": "Stable id, e.g. hash of path. Used by approve/reject." },
-        "path": { "type": "string", "description": "Current path relative to root." },
+        "id": { "type": "string", "description": "\"f\" + first 8 hex digits of sha1(path), computed the same way by both tools so their records can be joined. Used by approve/reject." },
+        "path": { "type": "string", "description": "Current path relative to root. A Canvas calendar feed gives one record per course, with the course after '#' (\"canvas.ics#CSCI561\"); strip from '#' to get the file." },
         "class": { "type": ["string", "null"], "description": "Course code like CSCI575, or null if unknown." },
-        "proposed_name": { "type": ["string", "null"], "description": "New file name, or null to keep the name." },
-        "proposed_folder": { "type": ["string", "null"], "description": "Destination folder relative to root, or null for no move." },
+        "proposed_name": { "type": ["string", "null"], "description": "New file name (no folder), or null to keep the name." },
+        "proposed_folder": { "type": ["string", "null"], "description": "Destination folder relative to root (the full folder path, e.g. \"CSCI498/Notes\"), or null to keep the file in its current folder. The extractor always writes null." },
         "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
-        "needs_user": { "type": "boolean", "description": "True when the agent wants to ask the user instead of guessing (proposal example 4)." },
+        "needs_user": { "type": "boolean", "description": "True when the agent wants to ask the user instead of guessing (proposal example 4). The app never moves a file that needs the user." },
         "question": { "type": "string", "description": "What to ask the user when needs_user is true." },
-        "summary": { "type": "string", "description": "One-line summary (same as the SQLite index)." },
-        "items": { "type": "array", "items": { "$ref": "#/$defs/item" } }
+        "summary": { "type": "string", "description": "One-line description of the file shown under its name in the app." },
+        "items": { "type": "array", "items": { "$ref": "#/$defs/item" }, "description": "Deadlines, exams and to-dos found in this file. The organizer always writes []." }
       }
     },
     "item": {
       "type": "object",
       "required": ["id", "type", "text", "date", "sources"],
       "properties": {
-        "id": { "type": "string" },
+        "id": { "type": "string", "description": "Unique within a scan. The extractor builds it from the record id, the text and the date, so it changes when the date changes." },
         "type": { "enum": ["deadline", "exam", "todo"] },
         "text": { "type": "string" },
         "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "description": "ISO date YYYY-MM-DD." },
-        "time": { "type": "string", "pattern": "^\\d{2}:\\d{2}$", "description": "Optional 24h local time HH:MM." },
+        "time": { "type": "string", "pattern": "^\\d{2}:\\d{2}$", "description": "Optional 24h time HH:MM in the computer's local time zone. Absent means all day." },
         "sources": {
           "type": "array",
           "minItems": 1,
           "items": { "type": "string" },
           "description": "Every file this item was found in, relative to root. Conflicts cite all sources (proposal example 5)."
         },
-        "note": { "type": "string", "description": "Why this date was chosen, e.g. which announcement overrode the syllabus." }
+        "note": { "type": "string", "description": "Why this date was chosen, e.g. which announcement overrode the syllabus, or that the source marks it tentative." },
+        "origin": { "enum": ["rules", "local", "claude", "ical"], "description": "What produced the item: the rule-based parser, the local model, Claude, or a Canvas calendar feed. Optional." }
+      }
+    },
+    "escalation": {
+      "type": "object",
+      "required": ["file", "reason"],
+      "properties": {
+        "file": { "type": "string", "description": "Path relative to root." },
+        "reason": { "type": "string" }
+      }
+    },
+    "organizerReport": {
+      "description": "Top-level `_organizer` key in the organizer's output. For the app's status and privacy views; not part of any record.",
+      "type": "object",
+      "properties": {
+        "mode": { "type": "string" },
+        "files": { "type": "integer", "minimum": 0 },
+        "pages_read": { "type": "integer", "minimum": 0 },
+        "pages_total": { "type": "integer", "minimum": 0 },
+        "local_calls": { "type": "integer", "minimum": 0, "description": "Number of local-model calls. File names are in local_files." },
+        "claude_calls": { "type": "integer", "minimum": 0, "description": "Number of Claude calls. A count here, unlike the extractor's list; file names are in claude_files." },
+        "local_files": { "type": "array", "items": { "type": "string" }, "description": "Files read by the local model. Their text stayed on this computer." },
+        "claude_files": { "type": "array", "items": { "type": "string" }, "description": "Files whose text was sent to `claude -p`, counted even if the call then failed." },
+        "escalated": { "type": "array", "items": { "$ref": "#/$defs/escalation" }, "description": "Mode auto: files sent on to Claude because the local answer was unusable." },
+        "asked_user": { "type": "integer", "minimum": 0 },
+        "warnings": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "extractorReport": {
+      "description": "Top-level `_extractor` key in the extractor's output. For the app's status and privacy views; not part of any record.",
+      "type": "object",
+      "properties": {
+        "mode": { "type": "string" },
+        "warnings": { "type": "array", "items": { "type": "string" } },
+        "unscheduled": { "type": "array", "items": { "type": "string" }, "description": "To-dos with no date and no exam to anchor them to." },
+        "dropped_ungrounded": { "type": "array", "items": { "type": "string" }, "description": "Items dropped because their date or quote was not found in the source file." },
+        "local_calls": { "type": "array", "items": { "type": "string" }, "description": "Files read by the local model. Their text stayed on this computer." },
+        "claude_calls": { "type": "array", "items": { "type": "string" }, "description": "Files whose text (or, for calendar-grid PDFs, the file itself) was sent to `claude -p`." },
+        "escalated": { "type": "array", "items": { "$ref": "#/$defs/escalation" }, "description": "Mode auto: files sent on to Claude, and why." }
       }
     },
     "approvedPlan": {
-      "description": "Sent from the app to the executor after the user reviews the plan.",
+      "description": "Written by the app after the user reviews the plan; the organizer's executor applies it. The executor reads only root and approved_moves.",
       "type": "object",
       "required": ["root", "approved_moves", "rejected_ids", "approved_item_ids"],
       "properties": {
-        "root": { "type": "string" },
+        "root": { "type": "string", "description": "Absolute path of the scanned folder. The executor refuses moves that leave it." },
         "approved_moves": {
           "type": "array",
           "items": {
             "type": "object",
             "required": ["id", "from", "to"],
             "properties": {
-              "id": { "type": "string" },
-              "from": { "type": "string" },
-              "to": { "type": "string" }
+              "id": { "type": "string", "description": "Record id." },
+              "from": { "type": "string", "description": "Current path relative to root (the record's path)." },
+              "to": { "type": "string", "description": "New path relative to root: proposed_folder (or the current folder) + '/' + proposed_name (or the current name)." }
             }
           }
         },
-        "rejected_ids": { "type": "array", "items": { "type": "string" } },
-        "approved_item_ids": { "type": "array", "items": { "type": "string" } }
+        "rejected_ids": { "type": "array", "items": { "type": "string" }, "description": "Record ids of moves and item ids the user unchecked." },
+        "approved_item_ids": { "type": "array", "items": { "type": "string" }, "description": "Item ids the user kept; these go into the weekly plan and the .ics file." }
       }
     }
   }

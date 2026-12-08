@@ -1,10 +1,24 @@
 import type { PlannedItem } from './types'
 
 // Minimal RFC 5545 writer. Items become all-day events, or 1-hour events if they have a time.
+//
+// Timed events are written in UTC with an explicit DTEND (DTSTART:...Z / DTEND:...Z). A "floating" local time
+// with DURATION is valid RFC 5545, but Outlook imported it as an all-day event (seen 2026-12-02), and UTC
+// start/end is the form every calendar reads the same way.
 
 const CRLF = '\r\n'
+const EVENT_MINUTES = 60
 
-export function toIcs(items: PlannedItem[], now: Date = new Date()): string {
+/** Turns an item's local date and time into an instant. Default: this computer's time zone, i.e. the student's. */
+export type LocalToUtc = (date: string, time: string) => Date
+
+export const machineLocalToUtc: LocalToUtc = (date, time) => {
+  const [y, m, d] = date.split('-').map(Number)
+  const [hh, mm] = time.split(':').map(Number)
+  return new Date(y, m - 1, d, hh, mm) // JS Date applies this zone's offset for that day, DST included
+}
+
+export function toIcs(items: PlannedItem[], now: Date = new Date(), localToUtc: LocalToUtc = machineLocalToUtc): string {
   const stamp = utcStamp(now)
   const seen = new Set<string>()
   const lines: string[] = [
@@ -25,8 +39,9 @@ export function toIcs(items: PlannedItem[], now: Date = new Date()): string {
 
     lines.push('BEGIN:VEVENT', `UID:${it.id}@student-folder-organizer`, `DTSTAMP:${stamp}`)
     if (it.time) {
-      const t = it.time.replace(':', '') + '00'
-      lines.push(`DTSTART:${day}T${t}`, 'DURATION:PT1H')
+      const start = localToUtc(it.date, it.time)
+      const end = new Date(start.getTime() + EVENT_MINUTES * 60_000)
+      lines.push(`DTSTART:${utcStamp(start)}`, `DTEND:${utcStamp(end)}`)
     } else {
       lines.push(`DTSTART;VALUE=DATE:${day}`, `DTEND;VALUE=DATE:${nextDay(it.date)}`)
     }
