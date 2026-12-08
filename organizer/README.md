@@ -84,7 +84,9 @@ lecture, homework or chapter number.
 The topic is up to three words from the title, a meaningful file name, or the first line of text, with
 course codes, dates, semesters and the words the kind already says removed. Names like `img1099`,
 `Document (3)` or `download` don't count as meaningful. A file already in the right place with the right
-name gets `null` for both fields (keep as is). If two files would get the same target, or the target already
+name gets `null` for both fields (keep as is). A file already in the right folder but with a messy name gets a
+`proposed_name` and `proposed_folder: null`, which means it is renamed where it is and stays in its current folder
+(for example `CSCI498/syllabus.txt` becomes `CSCI498/CSCI498_Syllabus.txt`). If two files would get the same target, or the target already
 exists, the later one becomes `_2`, `_3`, compared without regard to case as Windows and macOS do.
 
 **5. Ask instead of guessing.** A file with no course found, or a confidence below 0.60, gets
