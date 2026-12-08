@@ -1,0 +1,6 @@
+# Build context is the repo root; send only what the image needs (no venvs, no private files, no app).
+**
+!organizer/requirements-runtime.txt
+!organizer/organizer/
+!shared/handoff.schema.json
+**/__pycache__

@@ -1,0 +1,3 @@
+-r requirements-runtime.txt
+pytest>=8
+reportlab>=4      # tests only: builds sample PDFs
